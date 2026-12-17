@@ -9,6 +9,7 @@ on:
     branches: ["arena/4afb6c74-gkui-pack"]
     paths:
       - ".github/workflows/standalone-app-emulator.yml"
+      - "scripts/gha-emulator-probe.sh"
 
 permissions:
   contents: read
@@ -32,89 +33,24 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@035682743ab223ec9c6169af09811dff8247e520 # v3
 
-      - name: Install build tools
-        run: sdkmanager "platform-tools" "build-tools;36.0.0"
+      - name: Install emulator and build tools
+        run: |
+          sdkmanager "emulator" "platform-tools" "platforms;android-${{ matrix.api }}" \
+            "build-tools;36.0.0" "system-images;android-${{ matrix.api }};default;x86_64"
 
-      - name: Boot emulator and verify released APKs
-        uses: ReactiveCircus/android-emulator-runner@bc6881294d70f2a1aaa232c6811e34c993376731 # v2.38.0
+      - name: Download APKs, inspect metadata, and install on emulator
         env:
           GH_TOKEN: ${{ github.token }}
-        with:
-          api-level: ${{ matrix.api }}
-          target: default
-          arch: x86_64
-          profile: Pixel 5
-          disable-animations: true
-          script: |
-            set -euo pipefail
-            APK_DIR="$RUNNER_TEMP/gkui-standalone-apks"
-            mkdir -p "$APK_DIR"
-            AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
-            APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-            REPORT="$RUNNER_TEMP/standalone-apk-probe-api-${{ matrix.api }}.md"
-            : > "$REPORT"
-            printf '# Standalone APK emulator probe (API %s)\n\n' '${{ matrix.api }}' >> "$REPORT"
-            printf '| App | Release | APK package | versionCode | min / target SDK | signer SHA-256 | install |\n' >> "$REPORT"
-            printf '|---|---|---|---:|---:|---|---|\n' >> "$REPORT"
+        run: bash scripts/gha-emulator-probe.sh "${{ matrix.api }}"
 
-            while IFS='|' read -r app repo tag asset sha expected stock; do
-              [ -n "$app" ] || continue
-              gh release download "$tag" --repo "gx-bangsong/$repo" --pattern "$asset" --dir "$APK_DIR"
-              apk="$APK_DIR/$asset"
-              printf '%s  %s\n' "$sha" "$apk" | sha256sum --check --status
-              badging="$("$AAPT" dump badging "$apk")"
-              xmltree="$("$AAPT" dump xmltree "$apk" AndroidManifest.xml)"
-              certs="$("$APKSIGNER" verify --print-certs "$apk")"
-              metadata="$(python3 - "$badging" "$certs" <<'PY'
-            import re, sys
-            badging, certs = sys.argv[1:]
-            package = re.search(r"^package: name='([^']+)' versionCode='([^']*)' versionName='([^']*)'", badging, re.M)
-            minimum = re.search(r"^sdkVersion:'([^']+)'", badging, re.M)
-            target = re.search(r"^targetSdkVersion:'([^']+)'", badging, re.M)
-            signer = re.search(r"Signer #1 certificate SHA-256 digest: ([0-9a-fA-F:]+)", certs)
-            if not package or not signer:
-                raise SystemExit("Could not extract compiled APK package/version/signer metadata")
-            print("|".join((package.group(1), package.group(2), package.group(3),
-                           minimum.group(1) if minimum else "unknown",
-                           target.group(1) if target else "unknown",
-                           signer.group(1).replace(":", "").lower())))
-            PY
-            )"
-              IFS='|' read -r package version_code version_name min_sdk target_sdk signer_sha <<< "$metadata"
-              if [ "$package" != "$expected" ]; then
-                echo "Expected $expected for $app, got $package" >&2
-                exit 1
-              fi
-              if printf '%s\n' "$xmltree" | grep -q 'android:sharedUserId'; then
-                echo "$app declares sharedUserId; this APK is not a standalone variant" >&2
-                exit 1
-              fi
-              stock_present=no
-              if adb shell pm list packages | tr -d '\r' | grep -Fxq "package:$stock"; then
-                stock_present=yes
-              fi
-              install_log="$(adb install -r "$apk" 2>&1)" || {
-                printf '%s\n' "$install_log" >&2
-                exit 1
-              }
-              adb shell pm path "$package" | tr -d '\r' | grep -Fq "package:/data/app/"
-              printf '| %s | %s | `%s` | %s (`%s`) | %s / %s | `%s` | PASS (stock %s) |\n' \
-                "$app" "$tag" "$package" "$version_code" "$version_name" \
-                "$min_sdk" "$target_sdk" "$signer_sha" "$stock_present" >> "$REPORT"
-            done <<'APPS'
-            dialer|GKUIDialer|v23.10|release-dialer-23.10.apk|63d5b06299ab84d8994000681b28766201a9cc875915901664014da2fff8da88|com.gkui.dialer|com.android.dialer
-            contacts|GKUIContacts|v1.7.41|release-contacts-1.7.41.apk|9abab65880bcb48238c5ea5993f5461af8b9a7733537d3500e2b54bb58669558|com.gkui.contacts|com.android.contacts
-            sms|GKUIMessage|v1.0.46|release-sms-1.0.46.apk|eb9b47e7bd98436e03123448a47fc8d719d216c8d3f64d4d0d0d18064ecb80b4|com.gkui.messaging|com.android.messaging
-            APPS
-
-            cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
-            echo "Probe report: $REPORT"
-
-      - name: Save probe report
+      - name: Save probe report and emulator logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: standalone-apk-probe-api-${{ matrix.api }}
-          path: ${{ runner.temp }}/standalone-apk-probe-api-${{ matrix.api }}.md
+          path: |
+            ${{ runner.temp }}/standalone-apk-probe-api-${{ matrix.api }}.md
+            ${{ runner.temp }}/emulator-api-${{ matrix.api }}.log
+            ${{ runner.temp }}/avd-create.log
           if-no-files-found: ignore
           retention-days: 7
