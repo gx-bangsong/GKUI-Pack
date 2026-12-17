@@ -43,7 +43,7 @@ jobs:
           api-level: ${{ matrix.api }}
           target: default
           arch: x86_64
-          profile: pixel_5
+          profile: Pixel 5
           disable-animations: true
           script: |
             set -euo pipefail
