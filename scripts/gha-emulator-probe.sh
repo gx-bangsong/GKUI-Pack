@@ -149,6 +149,31 @@ PY
   if "$ADB" shell pm list packages | tr -d '\r' | grep -Fxq "package:$stock"; then
     stock_present=yes
   fi
+  prior_path="$("$ADB" shell pm path "$package" | tr -d '\r')"
+  prior_version=none
+  if [ -n "$prior_path" ]; then
+    prior_dump="$("$ADB" shell dumpsys package "$package" | tr -d '\r')"
+    prior_version="$(printf '%s\n' "$prior_dump" | sed -nE 's/.*versionCode=([0-9]+).*/\1/p' | head -n 1)"
+    [ -n "$prior_version" ] || prior_version=unknown
+  fi
+  privileged_hits="$(python3 - "$badging" <<'PY'
+import re, sys
+badging = sys.argv[1]
+requested = set(re.findall(r"^uses-permission(?:-sdk-[0-9]+)?: name='([^']+)'", badging, re.M))
+advisory = {
+    "android.permission.WRITE_SECURE_SETTINGS", "android.permission.DEVICE_POWER",
+    "android.permission.REBOOT", "android.permission.SHUTDOWN", "android.permission.MASTER_CLEAR",
+    "android.permission.MODIFY_PHONE_STATE", "android.permission.READ_PRIVILEGED_PHONE_STATE",
+    "android.permission.MANAGE_USERS", "android.permission.INSTALL_PACKAGES",
+    "android.permission.DELETE_PACKAGES", "android.permission.MOUNT_UNMOUNT_FILESYSTEMS",
+    "android.permission.WRITE_MEDIA_STORAGE", "android.permission.STATUS_BAR",
+    "android.permission.CHANGE_CONFIGURATION", "android.permission.MANAGE_APP_OPS_MODES",
+    "android.permission.ACCESS_SURFACE_FLINGER", "android.permission.CAPTURE_AUDIO_OUTPUT",
+    "android.permission.LOCAL_MAC_ADDRESS",
+}
+print(",".join(sorted(requested & advisory)) or "none")
+PY
+  )"
   install_log="$("$ADB" install -r "$apk" 2>&1)" || {
     printf '%s\n' "$install_log" >&2
     exit 1
@@ -158,7 +183,7 @@ PY
     "$app" "$tag" "$package" "$version_code" "$version_name" \
     "$min_sdk" "$target_sdk" "$signer_sha" "$stock_present" >> "$REPORT"
   safe_annotation notice "APK install probe" \
-    "API $API_LEVEL app=$app package=$package versionCode=$version_code versionName=$version_name minSDK=$min_sdk targetSDK=$target_sdk signerSHA256=$signer_sha stock=$stock_present install=PASS"
+    "API $API_LEVEL app=$app package=$package versionCode=$version_code versionName=$version_name minSDK=$min_sdk targetSDK=$target_sdk signerSHA256=$signer_sha stock=$stock_present priorVersion=$prior_version privilegedHits=$privileged_hits install=PASS"
 done 3<<'APPS'
 dialer|GKUIDialer|v23.10|release-dialer-23.10.apk|63d5b06299ab84d8994000681b28766201a9cc875915901664014da2fff8da88|com.gkui.dialer|com.android.dialer
 contacts|GKUIContacts|v1.7.41|release-contacts-1.7.41.apk|9abab65880bcb48238c5ea5993f5461af8b9a7733537d3500e2b54bb58669558|com.gkui.contacts|com.android.contacts
