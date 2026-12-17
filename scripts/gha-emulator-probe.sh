@@ -22,7 +22,9 @@ EMULATOR="$SDK_ROOT/emulator/emulator"
 ADB="$SDK_ROOT/platform-tools/adb"
 AVDMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/avdmanager"
 AVD_NAME="gkui-api-${API_LEVEL}"
+ANDROID_AVD_HOME="$HOME/.android/avd"
 EMULATOR_PID=''
+export ANDROID_AVD_HOME
 
 safe_annotation() {
   local level="$1" title="$2" message="$3"
@@ -68,11 +70,20 @@ for tool in "$AAPT" "$APKSIGNER" "$EMULATOR" "$ADB" "$AVDMANAGER"; do
 done
 
 printf 'Creating API %s AVD\n' "$API_LEVEL"
+mkdir -p "$ANDROID_AVD_HOME"
 printf 'no\n' | "$AVDMANAGER" create avd --force --name "$AVD_NAME" \
   --package "system-images;android-${API_LEVEL};default;x86_64" > "$RUNNER_TEMP/avd-create.log" 2>&1 || {
   cat "$RUNNER_TEMP/avd-create.log" >&2
   exit 1
 }
+if [ ! -f "$ANDROID_AVD_HOME/$AVD_NAME.ini" ]; then
+  cat "$RUNNER_TEMP/avd-create.log" >&2
+  safe_annotation error "GHA emulator probe" "avdmanager exited successfully but did not create $AVD_NAME.ini"
+  while IFS= read -r line; do
+    safe_annotation notice "avdmanager API $API_LEVEL" "$line"
+  done < "$RUNNER_TEMP/avd-create.log"
+  exit 1
+fi
 "$EMULATOR" -avd "$AVD_NAME" -no-window -no-snapshot -noaudio -no-boot-anim \
   -gpu swiftshader_indirect -accel auto > "$EMULATOR_LOG" 2>&1 &
 EMULATOR_PID=$!
