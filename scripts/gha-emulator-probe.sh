@@ -33,6 +33,13 @@ finish() {
   if [ -f "$EMULATOR_LOG" ]; then
     printf '\n--- emulator log tail (API %s, exit %s) ---\n' "$API_LEVEL" "$rc" >&2
     tail -n 120 "$EMULATOR_LOG" >&2 || true
+    if [ "$rc" -ne 0 ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+      {
+        printf '\n### Emulator diagnostic tail (API %s)\n\n```text\n' "$API_LEVEL"
+        tail -n 80 "$EMULATOR_LOG" | tr -cd '[:alnum:] .,:_=/+-\n'
+        printf '\n```\n'
+      } >> "$GITHUB_STEP_SUMMARY"
+    fi
   fi
   exit "$rc"
 }
@@ -51,7 +58,10 @@ printf 'no\n' | "$AVDMANAGER" create avd --force --name "$AVD_NAME" \
 "$EMULATOR" -avd "$AVD_NAME" -no-window -no-snapshot -noaudio -no-boot-anim \
   -gpu swiftshader_indirect -accel auto > "$EMULATOR_LOG" 2>&1 &
 EMULATOR_PID=$!
-"$ADB" wait-for-device
+if ! timeout 120 "$ADB" wait-for-device; then
+  echo "adb did not connect to Android API $API_LEVEL emulator within 120 seconds" >&2
+  exit 1
+fi
 booted=no
 for _ in $(seq 1 180); do
   if [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
