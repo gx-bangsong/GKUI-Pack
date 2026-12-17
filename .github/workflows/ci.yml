@@ -77,7 +77,8 @@ jobs:
               truthy: {allowed-values: ["true", "false"], check-keys: false}
             }}'
           yamllint -d "$cfg" \
-            apps.yaml .github/workflows/ci.yml .github/workflows/release.yml
+            apps.yaml .github/workflows/ci.yml .github/workflows/release.yml \
+            .github/workflows/standalone-app-emulator.yml
           echo "yamllint:通过"
 
   offline-tests:
