@@ -113,7 +113,7 @@ printf '# Standalone APK emulator probe (API %s)\n\n' "$API_LEVEL" >> "$REPORT"
 printf '| App | Release | APK package | versionCode | min / target SDK | signer SHA-256 | install |\n' >> "$REPORT"
 printf '|---|---|---|---:|---:|---|---|\n' >> "$REPORT"
 
-while IFS='|' read -r app repo tag asset sha expected stock; do
+while IFS='|' read -r app repo tag asset sha expected stock <&3; do
   [ -n "$app" ] || continue
   gh release download "$tag" --repo "gx-bangsong/$repo" --pattern "$asset" --dir "$APK_DIR"
   apk="$APK_DIR/$asset"
@@ -159,7 +159,7 @@ PY
     "$min_sdk" "$target_sdk" "$signer_sha" "$stock_present" >> "$REPORT"
   safe_annotation notice "APK install probe" \
     "API $API_LEVEL app=$app package=$package versionCode=$version_code versionName=$version_name minSDK=$min_sdk targetSDK=$target_sdk signerSHA256=$signer_sha stock=$stock_present install=PASS"
-done <<'APPS'
+done 3<<'APPS'
 dialer|GKUIDialer|v23.10|release-dialer-23.10.apk|63d5b06299ab84d8994000681b28766201a9cc875915901664014da2fff8da88|com.gkui.dialer|com.android.dialer
 contacts|GKUIContacts|v1.7.41|release-contacts-1.7.41.apk|9abab65880bcb48238c5ea5993f5461af8b9a7733537d3500e2b54bb58669558|com.gkui.contacts|com.android.contacts
 sms|GKUIMessage|v1.0.46|release-sms-1.0.46.apk|eb9b47e7bd98436e03123448a47fc8d719d216c8d3f64d4d0d0d18064ecb80b4|com.gkui.messaging|com.android.messaging
