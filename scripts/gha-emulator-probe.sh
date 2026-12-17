@@ -149,10 +149,10 @@ PY
   if "$ADB" shell pm list packages | tr -d '\r' | grep -Fxq "package:$stock"; then
     stock_present=yes
   fi
-  prior_path="$("$ADB" shell pm path "$package" | tr -d '\r')"
+  prior_path="$("$ADB" shell pm path "$package" 2>/dev/null | tr -d '\r' || true)"
   prior_version=none
   if [ -n "$prior_path" ]; then
-    prior_dump="$("$ADB" shell dumpsys package "$package" | tr -d '\r')"
+    prior_dump="$("$ADB" shell dumpsys package "$package" 2>/dev/null | tr -d '\r' || true)"
     prior_version="$(printf '%s\n' "$prior_dump" | sed -nE 's/.*versionCode=([0-9]+).*/\1/p' | head -n 1)"
     [ -n "$prior_version" ] || prior_version=unknown
   fi
