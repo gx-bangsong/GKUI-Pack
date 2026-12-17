@@ -70,6 +70,9 @@ for tool in "$AAPT" "$APKSIGNER" "$EMULATOR" "$ADB" "$AVDMANAGER"; do
 done
 
 printf 'Creating API %s AVD\n' "$API_LEVEL"
+if [ -e /dev/kvm ]; then
+  sudo chmod 666 /dev/kvm
+fi
 mkdir -p "$ANDROID_AVD_HOME"
 printf 'no\n' | "$AVDMANAGER" create avd --force --name "$AVD_NAME" \
   --package "system-images;android-${API_LEVEL};default;x86_64" > "$RUNNER_TEMP/avd-create.log" 2>&1 || {
