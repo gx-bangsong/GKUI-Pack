@@ -24,6 +24,19 @@ AVDMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/avdmanager"
 AVD_NAME="gkui-api-${API_LEVEL}"
 EMULATOR_PID=''
 
+safe_annotation() {
+  local level="$1" title="$2" message="$3"
+  message="$(printf '%s' "$message" | tr -cd '[:alnum:] .,:_=/+-')"
+  printf '::%s title=%s::%s\n' "$level" "$title" "$message"
+}
+
+on_error() {
+  local rc="$1" line="$2" command="$3"
+  safe_annotation error "GHA emulator probe" "API $API_LEVEL rc=$rc at line $line command=$command"
+  return "$rc"
+}
+trap 'on_error "$?" "$LINENO" "$BASH_COMMAND"' ERR
+
 finish() {
   rc=$?
   if [ -n "$EMULATOR_PID" ]; then
@@ -33,12 +46,17 @@ finish() {
   if [ -f "$EMULATOR_LOG" ]; then
     printf '\n--- emulator log tail (API %s, exit %s) ---\n' "$API_LEVEL" "$rc" >&2
     tail -n 120 "$EMULATOR_LOG" >&2 || true
-    if [ "$rc" -ne 0 ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-      {
-        printf '\n### Emulator diagnostic tail (API %s)\n\n```text\n' "$API_LEVEL"
-        tail -n 80 "$EMULATOR_LOG" | tr -cd '[:alnum:] .,:_=/+-\n'
-        printf '\n```\n'
-      } >> "$GITHUB_STEP_SUMMARY"
+    if [ "$rc" -ne 0 ]; then
+      while IFS= read -r line; do
+        safe_annotation notice "emulator log API $API_LEVEL" "$line"
+      done < <(tail -n 40 "$EMULATOR_LOG")
+      if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+        {
+          printf '\n### Emulator diagnostic tail (API %s)\n\n```text\n' "$API_LEVEL"
+          tail -n 80 "$EMULATOR_LOG" | tr -cd '[:alnum:] .,:_=/+-\n'
+          printf '\n```\n'
+        } >> "$GITHUB_STEP_SUMMARY"
+      fi
     fi
   fi
   exit "$rc"
@@ -59,6 +77,7 @@ printf 'no\n' | "$AVDMANAGER" create avd --force --name "$AVD_NAME" \
   -gpu swiftshader_indirect -accel auto > "$EMULATOR_LOG" 2>&1 &
 EMULATOR_PID=$!
 if ! timeout 120 "$ADB" wait-for-device; then
+  safe_annotation error "GHA emulator probe" "API $API_LEVEL adb wait-for-device timeout after 120 seconds"
   echo "adb did not connect to Android API $API_LEVEL emulator within 120 seconds" >&2
   exit 1
 fi
