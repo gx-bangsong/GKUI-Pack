@@ -163,25 +163,59 @@ MAGISK_CLI="$(locate_magisk_cli || true)"
 if [ -z "$MAGISK_CLI" ]; then
   PHASE=initialize-magisk-manager
   : > "$MANAGER_LOG"
-  "$ADB" shell monkey -p com.topjohnwu.magisk 1 > "$MANAGER_LOG" 2>&1 || true
+  {
+    echo '--- Magisk manager package ---'
+    "$ADB" shell pm path com.topjohnwu.magisk 2>&1
+    echo '--- /data/adb ---'
+    "$ADB" shell su 0 ls -la /data/adb 2>&1
+    echo '--- /data/adb/magisk ---'
+    "$ADB" shell su 0 ls -la /data/adb/magisk 2>&1
+    echo '--- Launch manager with Android intent ---'
+    "$ADB" shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.topjohnwu.magisk 2>&1
+    echo '--- Launch manager with monkey ---'
+    "$ADB" shell monkey -p com.topjohnwu.magisk 1 2>&1
+  } > "$MANAGER_LOG" || true
   for _ in $(seq 1 30); do
     MAGISK_CLI="$(locate_magisk_cli || true)"
     [ -n "$MAGISK_CLI" ] && break
     sleep 1
   done
 fi
-[ -n "$MAGISK_CLI" ] || fail 'could not locate an executable Magisk CLI after initializing Magisk Manager'
-"$ADB" shell su 0 test -x "$MAGISK_CLI" >/dev/null 2>&1 \
-  || fail "Magisk module installer CLI is not executable: $MAGISK_CLI"
-printf -- '- Magisk CLI: `%s`\n' "$MAGISK_CLI" >> "$REPORT"
-MAGISK_CLI_VERSION="$("$ADB" shell su 0 "$MAGISK_CLI" -v 2>&1 | tr -d '\r')" \
-  || fail "Magisk CLI at $MAGISK_CLI did not run: $MAGISK_CLI_VERSION"
-printf -- '- Magisk CLI version: `%s`\n' "$MAGISK_CLI_VERSION" >> "$REPORT"
+MAGISK_INSTALL_METHOD=magisk-cli
+if [ -z "$MAGISK_CLI" ]; then
+  "$ADB" shell su 0 test -f /data/adb/magisk/util_functions.sh >/dev/null 2>&1 \
+    || fail 'Magisk CLI is unavailable and /data/adb/magisk/util_functions.sh is missing'
+  MAGISK_INSTALL_METHOD=update-binary
+  printf -- '- Installer method: direct Magisk update-binary entry point (util_functions.sh present; Magisk CLI unavailable).\n' >> "$REPORT"
+else
+  "$ADB" shell su 0 test -x "$MAGISK_CLI" >/dev/null 2>&1 \
+    || fail "Magisk module installer CLI is not executable: $MAGISK_CLI"
+  printf -- '- Magisk CLI: `%s`\n' "$MAGISK_CLI" >> "$REPORT"
+  MAGISK_CLI_VERSION="$("$ADB" shell su 0 "$MAGISK_CLI" -v 2>&1 | tr -d '\r')" \
+    || fail "Magisk CLI at $MAGISK_CLI did not run: $MAGISK_CLI_VERSION"
+  printf -- '- Magisk CLI version: `%s`\n' "$MAGISK_CLI_VERSION" >> "$REPORT"
+fi
+
 PHASE=push-and-install-module
 "$ADB" push "$MODULE_ZIP" "$DEVICE_ZIP" >/dev/null
-if ! timeout 300 "$ADB" shell su 0 "$MAGISK_CLI" --install-module "$DEVICE_ZIP" > "$INSTALL_LOG" 2>&1; then
-  tail -n 120 "$INSTALL_LOG" >&2 || true
-  fail 'Magisk --install-module failed; see the installer log artifact'
+if [ "$MAGISK_INSTALL_METHOD" = magisk-cli ]; then
+  if ! timeout 300 "$ADB" shell su 0 "$MAGISK_CLI" --install-module "$DEVICE_ZIP" > "$INSTALL_LOG" 2>&1; then
+    tail -n 120 "$INSTALL_LOG" >&2 || true
+    fail 'Magisk --install-module failed; see the installer log artifact'
+  fi
+else
+  UPDATE_BINARY="$RUNNER_TEMP/gkui-update-binary"
+  unzip -p "$MODULE_ZIP" META-INF/com/google/android/update-binary > "$UPDATE_BINARY" \
+    || fail 'module ZIP is missing its Magisk update-binary installer'
+  chmod 0755 "$UPDATE_BINARY"
+  DEVICE_UPDATE_BINARY=/data/local/tmp/gkui-update-binary
+  "$ADB" push "$UPDATE_BINARY" "$DEVICE_UPDATE_BINARY" >/dev/null
+  "$ADB" shell su 0 chmod 0755 "$DEVICE_UPDATE_BINARY"
+  if ! timeout 300 "$ADB" shell su 0 sh "$DEVICE_UPDATE_BINARY" 3 1 "$DEVICE_ZIP" > "$INSTALL_LOG" 2>&1; then
+    tail -n 120 "$INSTALL_LOG" >&2 || true
+    fail 'Magisk update-binary installation failed; see the installer log artifact'
+  fi
+  "$ADB" shell rm -f "$DEVICE_UPDATE_BINARY" >/dev/null 2>&1 || true
 fi
 
 PHASE=confirm-module-staged
