@@ -14,6 +14,7 @@ REPORT="$RUNNER_TEMP/gkui-module-api-26.md"
 BUILD_LOG="$RUNNER_TEMP/gkui-module-build.log"
 INSTALL_LOG="$RUNNER_TEMP/gkui-module-install.log"
 MANAGER_LOG="$RUNNER_TEMP/magisk-manager-launch-api26.log"
+MAGISK_SETUP_LOG="$RUNNER_TEMP/magisk-avd-runtime-setup-api26.log"
 DEVICE_ZIP=/data/local/tmp/GKUI-Pack-api26.zip
 MAGISK_CLI=''
 MODULE_ID=gkui-pack
@@ -32,7 +33,7 @@ annotate() {
 on_error() {
   local rc="$1" line="$2" command="$3" log_file line_text
   annotate error "GKUI module probe" "phase=$PHASE rc=$rc line=$line command=$command"
-  for log_file in "$BUILD_LOG" "$INSTALL_LOG" "$MANAGER_LOG"; do
+  for log_file in "$BUILD_LOG" "$INSTALL_LOG" "$MANAGER_LOG" "$MAGISK_SETUP_LOG"; do
     [ -f "$log_file" ] || continue
     while IFS= read -r line_text; do
       annotate notice "GKUI module diagnostic" "$(printf '%s' "$line_text" | cut -c1-300)"
@@ -45,7 +46,7 @@ trap 'on_error "$?" "$LINENO" "$BASH_COMMAND"' ERR
 fail() {
   annotate error "GKUI module probe" "phase=$PHASE $*"
   printf '\n**FAIL (phase=%s):** %s\n' "$PHASE" "$*" >> "$REPORT"
-  for log_file in "$BUILD_LOG" "$INSTALL_LOG" "$MANAGER_LOG"; do
+  for log_file in "$BUILD_LOG" "$INSTALL_LOG" "$MANAGER_LOG" "$MAGISK_SETUP_LOG"; do
     [ -f "$log_file" ] || continue
     {
       printf '\n### %s tail\n\n```text\n' "$(basename "$log_file")"
@@ -157,6 +158,69 @@ locate_magisk_cli() {
   done
   return 1
 }
+
+# The ramdisk patch provides su but does not initialize the full live module
+# runtime. Run Magisk's own pinned AVD setup script used for module development.
+PHASE=initialize-official-magisk-avd-runtime
+MAGISK_APK="${MAGISK_APK:?parent AVD probe must provide the checksum-verified Magisk APK}"
+[ -s "$MAGISK_APK" ] || fail "Magisk APK is missing: $MAGISK_APK"
+MAGISK_SOURCE_COMMIT=0972f67d97f9b6302b67c5171283330c74114b4a
+MAGISK_SOURCE="$RUNNER_TEMP/Magisk-v31.1-source"
+RUNTIME_DIR="$RUNNER_TEMP/magisk-avd-runtime"
+mkdir -p "$RUNTIME_DIR"
+git init "$MAGISK_SOURCE" >/dev/null
+git -C "$MAGISK_SOURCE" remote add origin https://github.com/topjohnwu/Magisk.git
+git -C "$MAGISK_SOURCE" fetch --depth=1 origin "$MAGISK_SOURCE_COMMIT"
+git -C "$MAGISK_SOURCE" checkout --detach FETCH_HEAD >/dev/null
+cp "$MAGISK_SOURCE/scripts/avd_setup.sh" "$RUNTIME_DIR/avd_setup.sh"
+AVD_ABI="$("$ADB" shell getprop ro.product.cpu.abi | tr -d '\r')"
+python3 - "$MAGISK_APK" "$AVD_ABI" "$RUNTIME_DIR" <<'PY'
+from pathlib import Path
+import sys, zipfile
+apk, abi, out_dir = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
+abi32 = {"arm64-v8a": "armeabi-v7a", "x86_64": "x86"}.get(abi)
+if abi not in ("x86", "x86_64", "armeabi-v7a", "arm64-v8a"):
+    raise SystemExit("Unsupported Magisk AVD ABI: " + abi)
+with zipfile.ZipFile(apk) as z:
+    names = z.namelist()
+    for entry in names:
+        prefix = "lib/" + abi + "/"
+        base = Path(entry).name
+        if entry.startswith(prefix) and base.startswith("lib") and base.endswith(".so"):
+            (out_dir / base[3:-3]).write_bytes(z.read(entry))
+    if abi32:
+        entry = "lib/" + abi32 + "/libmagisk.so"
+        if entry in names:
+            (out_dir / "magisk32").write_bytes(z.read(entry))
+required = ("magisk", "magiskpolicy", "magiskboot", "magiskinit", "busybox")
+missing = [name for name in required if not (out_dir / name).is_file()]
+if missing:
+    raise SystemExit("Magisk APK is missing runtime binaries for " + abi + ": " + ", ".join(missing))
+print("Extracted Magisk AVD runtime binaries for", abi)
+PY
+chmod 0755 "$RUNTIME_DIR"/*
+mapfile -t RUNTIME_FILES < <(find "$RUNTIME_DIR" -maxdepth 1 -type f -print | sort)
+"$ADB" push "${RUNTIME_FILES[@]}" /data/local/tmp/ >/dev/null
+"$ADB" push "$MAGISK_APK" /data/local/tmp/magisk.apk >/dev/null
+if ! timeout 180 "$ADB" shell su 0 sh /data/local/tmp/avd_setup.sh > "$MAGISK_SETUP_LOG" 2>&1; then
+  tail -n 120 "$MAGISK_SETUP_LOG" >&2 || true
+  fail 'official Magisk scripts/avd_setup.sh failed to initialize the module runtime'
+fi
+booted=no
+for _ in $(seq 1 120); do
+  if [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+    booted=yes
+    break
+  fi
+  sleep 1
+done
+[ "$booted" = yes ] || fail 'AVD did not finish startup after official Magisk runtime setup'
+ROOT_PROBE="$(timeout 30 "$ADB" shell su 0 id 2>&1 | tr -d '\r' || true)"
+printf '%s' "$ROOT_PROBE" | grep -q 'uid=0(root)' \
+  || fail "Magisk root check failed after official AVD setup: $ROOT_PROBE"
+"$ADB" shell su 0 test -f /data/adb/magisk/util_functions.sh >/dev/null 2>&1 \
+  || fail 'official Magisk AVD setup completed but util_functions.sh was not installed'
+printf -- '- Official Magisk v31.1 AVD runtime initialized using pinned avd_setup.sh; util_functions.sh is installed.\n' >> "$REPORT"
 
 PHASE=locate-magisk-installer-cli
 MAGISK_CLI="$(locate_magisk_cli || true)"
