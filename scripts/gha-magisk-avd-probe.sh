@@ -182,10 +182,10 @@ if [ -z "$MAGISK_PACKAGE_PATH" ]; then
   echo 'Magisk Manager package was not installed' >&2
   exit 1
 fi
-if ! printf '%s\n%s\n' "$MAGISK_CLI" "$SU_PROBE" | grep -Eq '(^|[^0-9])31\.1([^0-9]|$)|uid=0\(root\)'; then
+if ! printf '%s' "$SU_PROBE" | grep -q 'uid=0(root)'; then
   annotate error "Magisk AVD experiment" "patched boot completed; package=$MAGISK_PACKAGE_PATH cli=$MAGISK_CLI daemon=$MAGISK_DAEMON su=$SU_PROBE"
-  echo 'Magisk CLI version or root su was not positively observed; inspect report and emulator logs' >&2
+  echo 'Magisk su did not return uid=0(root); inspect report and emulator logs' >&2
   exit 1
 fi
-
-echo 'Magisk ramdisk patch and cold boot completed.' >> "$REPORT"
+annotate notice "Magisk AVD" "Magisk su verified: $SU_PROBE; CLI=$MAGISK_CLI"
+echo 'Magisk ramdisk patch, cold boot, and su root check passed.' >> "$REPORT"
