@@ -13,6 +13,7 @@ DOWNLOAD_DIR="$RUNNER_TEMP/gkui-module-downloads"
 REPORT="$RUNNER_TEMP/gkui-module-api-26.md"
 BUILD_LOG="$RUNNER_TEMP/gkui-module-build.log"
 INSTALL_LOG="$RUNNER_TEMP/gkui-module-install.log"
+MANAGER_LOG="$RUNNER_TEMP/magisk-manager-launch-api26.log"
 DEVICE_ZIP=/data/local/tmp/GKUI-Pack-api26.zip
 MAGISK_CLI=''
 MODULE_ID=gkui-pack
@@ -31,7 +32,7 @@ annotate() {
 on_error() {
   local rc="$1" line="$2" command="$3" log_file line_text
   annotate error "GKUI module probe" "phase=$PHASE rc=$rc line=$line command=$command"
-  for log_file in "$BUILD_LOG" "$INSTALL_LOG"; do
+  for log_file in "$BUILD_LOG" "$INSTALL_LOG" "$MANAGER_LOG"; do
     [ -f "$log_file" ] || continue
     while IFS= read -r line_text; do
       annotate notice "GKUI module diagnostic" "$(printf '%s' "$line_text" | cut -c1-300)"
@@ -44,7 +45,7 @@ trap 'on_error "$?" "$LINENO" "$BASH_COMMAND"' ERR
 fail() {
   annotate error "GKUI module probe" "phase=$PHASE $*"
   printf '\n**FAIL (phase=%s):** %s\n' "$PHASE" "$*" >> "$REPORT"
-  for log_file in "$BUILD_LOG" "$INSTALL_LOG"; do
+  for log_file in "$BUILD_LOG" "$INSTALL_LOG" "$MANAGER_LOG"; do
     [ -f "$log_file" ] || continue
     {
       printf '\n### %s tail\n\n```text\n' "$(basename "$log_file")"
@@ -142,22 +143,34 @@ printf -- '- Rendered APK entries: **%s**\n\n' "$ENTRY_COUNT" >> "$REPORT"
   echo
 } >> "$REPORT"
 
+locate_magisk_cli() {
+  local candidate
+  for candidate in \
+    /data/adb/magisk/magisk /data/adb/magisk/magisk64 /data/adb/magisk/magisk32 \
+    /sbin/magisk /sbin/.magisk/magisk /debug_ramdisk/magisk /debug_ramdisk/.magisk/magisk \
+    /data/user/0/com.topjohnwu.magisk/install/magisk \
+    /data/user_de/0/com.topjohnwu.magisk/install/magisk; do
+    if "$ADB" shell su 0 test -x "$candidate" >/dev/null 2>&1; then
+      printf '%s' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
 PHASE=locate-magisk-installer-cli
-MAGISK_CLI=''
-for candidate in \
-  /data/adb/magisk/magisk /data/adb/magisk/magisk64 /data/adb/magisk/magisk32 \
-  /sbin/magisk /sbin/.magisk/magisk /debug_ramdisk/magisk /debug_ramdisk/.magisk/magisk \
-  /data/user/0/com.topjohnwu.magisk/install/magisk \
-  /data/user_de/0/com.topjohnwu.magisk/install/magisk; do
-  if "$ADB" shell su 0 test -x "$candidate" >/dev/null 2>&1; then
-    MAGISK_CLI="$candidate"
-    break
-  fi
-done
+MAGISK_CLI="$(locate_magisk_cli || true)"
 if [ -z "$MAGISK_CLI" ]; then
-  MAGISK_CLI="$("$ADB" shell su 0 sh -c 'command -v magisk || true' 2>/dev/null | tr -d '\r')"
+  PHASE=initialize-magisk-manager
+  : > "$MANAGER_LOG"
+  "$ADB" shell monkey -p com.topjohnwu.magisk 1 > "$MANAGER_LOG" 2>&1 || true
+  for _ in $(seq 1 30); do
+    MAGISK_CLI="$(locate_magisk_cli || true)"
+    [ -n "$MAGISK_CLI" ] && break
+    sleep 1
+  done
 fi
-[ -n "$MAGISK_CLI" ] || fail 'could not locate an executable Magisk CLI (searched Magisk data, ramdisk, and app-private directories)'
+[ -n "$MAGISK_CLI" ] || fail 'could not locate an executable Magisk CLI after initializing Magisk Manager'
 "$ADB" shell su 0 test -x "$MAGISK_CLI" >/dev/null 2>&1 \
   || fail "Magisk module installer CLI is not executable: $MAGISK_CLI"
 printf -- '- Magisk CLI: `%s`\n' "$MAGISK_CLI" >> "$REPORT"
