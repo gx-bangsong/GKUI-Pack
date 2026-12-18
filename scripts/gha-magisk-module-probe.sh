@@ -380,8 +380,11 @@ printf '%s' "$ROOT_PROBE" | grep -q 'uid=0(root)' \
 PHASE=verify-module-active
 echo '[module probe] checking activated module directory'
 ACTIVE_DIR="/data/adb/modules/$MODULE_ID"
-ACTIVE_STATE="$(device_root sh -c "test -f $ACTIVE_DIR/module.prop && test ! -f $ACTIVE_DIR/disable && echo active || echo inactive" \
-  | tr -d '\r')"
+if device_root test -f "$ACTIVE_DIR/module.prop" && ! device_root test -f "$ACTIVE_DIR/disable"; then
+  ACTIVE_STATE=active
+else
+  ACTIVE_STATE=inactive
+fi
 if [ "$ACTIVE_STATE" != active ]; then
   {
     echo "--- pre-reboot module state ---"
