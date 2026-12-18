@@ -83,6 +83,8 @@ fail() {
 [ -n "$SDK_ROOT" ] || fail 'ANDROID_HOME / ANDROID_SDK_ROOT is unset'
 command -v gh >/dev/null 2>&1 || fail 'GitHub CLI (gh) is unavailable'
 export GH_TOKEN="${GH_TOKEN:?GH_TOKEN is required to download pinned release assets}"
+PS4='+module-probe ${BASH_SOURCE}:${LINENO}: '
+set -x
 
 {
   echo '## Build the real module ZIP'
