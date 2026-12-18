@@ -183,7 +183,7 @@ if [ -z "$MAGISK_PACKAGE_PATH" ]; then
   exit 1
 fi
 if ! printf '%s\n%s\n' "$MAGISK_CLI" "$SU_PROBE" | grep -Eq '(^|[^0-9])31\.1([^0-9]|$)|uid=0\(root\)'; then
-  annotate error "Magisk AVD experiment" "patched boot completed but Magisk CLI version and su root check failed"
+  annotate error "Magisk AVD experiment" "patched boot completed; package=$MAGISK_PACKAGE_PATH cli=$MAGISK_CLI daemon=$MAGISK_DAEMON su=$SU_PROBE"
   echo 'Magisk CLI version or root su was not positively observed; inspect report and emulator logs' >&2
   exit 1
 fi
