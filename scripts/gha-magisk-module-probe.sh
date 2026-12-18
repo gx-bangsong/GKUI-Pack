@@ -14,7 +14,7 @@ REPORT="$RUNNER_TEMP/gkui-module-api-26.md"
 BUILD_LOG="$RUNNER_TEMP/gkui-module-build.log"
 INSTALL_LOG="$RUNNER_TEMP/gkui-module-install.log"
 DEVICE_ZIP=/data/local/tmp/GKUI-Pack-api26.zip
-MAGISK_CLI=/data/user_de/0/com.topjohnwu.magisk/install/magisk
+MAGISK_CLI=''
 MODULE_ID=gkui-pack
 PHASE=initialization
 
@@ -142,9 +142,12 @@ printf -- '- Rendered APK entries: **%s**\n\n' "$ENTRY_COUNT" >> "$REPORT"
   echo
 } >> "$REPORT"
 
-PHASE=check-magisk-installer-cli
+PHASE=locate-magisk-installer-cli
+MAGISK_CLI="$("$ADB" shell su 0 sh -c 'for p in /data/adb/magisk/magisk /sbin/magisk /debug_ramdisk/magisk /data/user_de/0/com.topjohnwu.magisk/install/magisk; do if [ -x "$p" ]; then echo "$p"; exit 0; fi; done; command -v magisk' 2>/dev/null | tr -d '\r')"
+[ -n "$MAGISK_CLI" ] || fail 'could not locate an executable Magisk CLI (checked Magisk data, ramdisk, and app install paths)'
 "$ADB" shell su 0 test -x "$MAGISK_CLI" >/dev/null 2>&1 \
   || fail "Magisk module installer CLI is not executable: $MAGISK_CLI"
+printf -- '- Magisk CLI: `%s`\n' "$MAGISK_CLI" >> "$REPORT"
 PHASE=push-and-install-module
 "$ADB" push "$MODULE_ZIP" "$DEVICE_ZIP" >/dev/null
 if ! timeout 300 "$ADB" shell su 0 "$MAGISK_CLI" --install-module "$DEVICE_ZIP" > "$INSTALL_LOG" 2>&1; then
