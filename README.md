@@ -45,7 +45,7 @@ bash scripts/uninstall_all.sh --dry-run
 
 ## 关于模拟器测试
 
-Magisk 可以运行在 Android Emulator 上，但不是用 `adb install Magisk.apk` 就能完成：要修补 AVD 的 ramdisk/boot 镜像，再冷启动模拟器。原有 GHA 工作流只检查 APK；另有一个 API 26 的 Magisk AVD 实验工作流，尝试修补并启动 Magisk。实验成功前不算验证结果。
+Magisk 可以运行在 Android Emulator 上，但不是用 `adb install Magisk.apk` 就能完成：要修补 AVD 的 ramdisk/boot 镜像，再冷启动模拟器。API 26 的 GHA 实验已用 Magisk v31.1 修补并启动 AVD，`su 0 id` 返回 root。它只验证了模拟器里的 Magisk，不代表 GKUI 模块已刷入；API 36、真实设备也未验证。详情见 [实验记录](docs/TELEPHONY-MAGISK-ANALYSIS.md)。
 
 这三款 APK 在 API 26 和 36 模拟器上通过了与 stock 包并存安装测试。该结果不代表拨号、短信或联系人功能已完整测试，也不代表真实设备上的行为。
 

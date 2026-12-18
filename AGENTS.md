@@ -3,7 +3,7 @@
 > 面向以 agent 模式或人工方式修改本仓库的所有人。
 > **本文件的规则优先于任何"看起来更合理"的直觉。**
 >
-> 验证仅包括既有 AndVM 配置与 GHA Android emulator API 26 / 36 上三款 standalone APK 的 metadata/并存安装；未验证其电话/联系人/短信完整功能、Magisk 安装、真实设备、A/B、OTA、真实设备 grants / AppOps 或数据迁移。KernelSU/APatch 不在支持范围。
+> 验证包括既有 AndVM 配置、GHA Android emulator API 26 / 36 上三款 standalone APK 的 metadata/并存安装，以及 API 26 AVD 上 Magisk v31.1 ramdisk patch、冷启动与 `su 0 id` root 测试。未验证 GKUI 模块在 Magisk 中刷入、通讯应用完整功能、真实设备、A/B、OTA、真实设备 grants / AppOps 或数据迁移。KernelSU/APatch 不在支持范围。
 
 ## 0. 这个仓库是什么
 

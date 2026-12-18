@@ -26,12 +26,18 @@ GHA 工作流：[`Standalone GKUI app emulator probe`](https://github.com/gx-ban
 - 不把三款应用扩展到 `/system/priv-app`，不生成新的 privileged allowlist。即使改成 `priv-app`，Magisk 也不会把 debug 签名变成 ROM 的 platform 签名，signature 权限仍不能假定可得。
 - 联系人/短信应用仍受 Android runtime permission 和默认应用角色控制。安装成功不等于已成为默认拨号器或默认短信应用；需要在系统设置中显式选择并在目标 ROM 验证。
 
+## Magisk 模拟器测试
+
+GHA run [50226530810](https://github.com/gx-bangsong/GKUI-Pack/actions/runs/50226530810) 在 Android API 26 x86_64 AVD 上用官方 Magisk v31.1 `app-debug.apk`（SHA-256 `b983c975663feebaaf0bcc63fe57a8c4406914ec2b4a08fa3259bca817a10778`）修补 SDK `ramdisk.img`，冷启动后达到 `sys.boot_completed`，并通过 `su 0 id` 验证 root（`uid=0(root)`）。因此，Magisk 可在此 AVD 配置运行，不只是理论可行。
+
+这次只验证了 Magisk 自身和 root shell；没有把 GKUI-Pack ZIP 安装进 Magisk，也没有测试 API 36、Magisk 升级、通讯应用功能或真实设备。测试工作流使用固定版本的 [MagiskOnEmulator helper](https://github.com/shakalaca/MagiskOnEmulator/commit/2561f3f06d523b038bb7055522cb024b33995f17)，并对 Magisk APK 校验 SHA-256。
+
 ## 许可证与再分发状态
 
 `apps.yaml` 的 `Apache-2.0` 按其对应的 LineageOS 上游代码许可证记录；但在 GKUIMessage 源码提交 `5208c24e00fe3b23d3bd035f25869793454cb2a6` 的 GitHub tree 中未找到 `LICENSE` / `NOTICE` 文件，GitHub License API 也返回 404。Release 页面可下载 APK 并不等于获得明确的二进制再分发授权；本次无法独立确认 APK 的完整 third-party notices、商标/资源许可或 Release asset redistribution terms。用户已选择按 Apache-2.0 上游来源推定继续纳入并接受此残余风险。该决定不是对 APK/Release 二进制条款完成独立核验的结论。
 
 ## 未验证与安全边界
 
-未在 GHA 或本地安装/启动 Magisk，也未实测模块刷入、重启后的 package scan、service 的 stock disable/恢复、角色切换、SIM/电话状态、MMS/SMS 收发、联系人同步/账户、数据继承、bootloop 或真实设备。API 26/36 的 AOSP emulator 仅用于 APK metadata 和 package install 试验；真实 ROM 的预装包、权限策略和默认角色实现可能不同。KernelSU/APatch 不属于本轮支持范围。
+尚未在模拟器中安装 GKUI-Pack ZIP；模块刷入后的 package scan、service 的 stock disable/恢复、角色切换、SIM/电话状态、MMS/SMS 收发、联系人同步/账户、数据继承、bootloop 或真实设备行为都未验证。API 26/36 的 AOSP emulator 只验证了 APK metadata 与并存安装；Magisk 自身另在 API 26 验证。真实 ROM 的预装包、权限策略和默认角色实现可能不同。KernelSU/APatch 不属于本轮支持范围。
 
-因此，在实际使用前应备份，确认目标设备已经 root 且 Magisk 可用；刷入后检查模块日志/`GKUI-diag.txt`，再手动设置默认拨号与短信应用并验证来电、拨出、SMS/MMS、联系人同步。若任何一步异常，使用 `keep-stock` 或卸载模块恢复 stock。不要把“APK emulator install PASS”表述为“Magisk 已验证”或“通讯功能已验证”。
+因此，在实际设备使用前应备份并确认 Magisk 可用；刷入后检查模块日志/`GKUI-diag.txt`，再手动设置默认拨号与短信应用，并验证来电、拨出、SMS/MMS 和联系人同步。若有异常，使用安装时的“保留 stock”选项或卸载模块恢复 stock。不要把 APK 并存安装测试当作通讯功能测试。
