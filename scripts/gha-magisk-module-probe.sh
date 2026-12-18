@@ -323,6 +323,27 @@ for _ in $(seq 1 180); do
 done
 [ "$booted" = yes ] || fail 'module-enabled API 26 AVD did not reach sys.boot_completed'
 
+# The ramdisk patch provides root, but this API 26 AVD does not automatically
+# execute Magisk's full module boot lifecycle on the reboot above. Replay the
+# official Magisk AVD test setup after reboot so pending modules_update entries
+# are activated through Magisk's own --post-fs-data / --service sequence.
+PHASE=replay-official-magisk-avd-module-startup
+ensure_adb_root || fail "adbd root unavailable before official Magisk startup replay: $(cat "$ADB_ROOT_LOG" 2>/dev/null)"
+if ! timeout 180 "$ADB" shell sh /data/local/tmp/avd_setup.sh >> "$MAGISK_SETUP_LOG" 2>&1; then
+  tail -n 120 "$MAGISK_SETUP_LOG" >&2 || true
+  fail 'official Magisk AVD setup failed while activating the module after reboot'
+fi
+booted=no
+for _ in $(seq 1 120); do
+  if [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+    booted=yes
+    break
+  fi
+  sleep 1
+done
+[ "$booted" = yes ] || fail 'AVD did not complete Magisk AVD startup after the post-install reboot'
+printf -- '- Device rebooted; official Magisk AVD startup sequence then processed pending module updates.\\n' >> "$REPORT"
+
 PHASE=verify-post-reboot-magisk-root
 ensure_adb_root || fail "adbd root unavailable after module reboot: $(cat "$ADB_ROOT_LOG" 2>/dev/null)"
 ROOT_PROBE="$(timeout 30 "$ADB" shell id 2>&1 | tr -d '\r' || true)"
@@ -377,7 +398,7 @@ while IFS=$'\t' read -r package name expected_sha; do
     "$package" "$module_sha" "$package_path" >> "$REPORT"
 done < "$RUNNER_TEMP/gkui-module-expected.tsv"
 
-printf '\n**PASS:** Magisk installed and activated the rendered GKUI-Pack module; the AVD rebooted and PackageManager resolved all %s module APK(s) from `/system/app`.\n\n' \
+printf '\n**PASS:** Magisk installed the rendered GKUI-Pack module; after a device reboot and the official Magisk AVD startup sequence, the module became active and PackageManager resolved all %s module APK(s) from `/system/app`.\n\n' \
   "$ENTRY_COUNT" >> "$REPORT"
 printf 'Scope: normal GKUI-Pack module ZIP only; API 26 x86_64 disposable AVD. This is not a privileged-variant, API 36, real-device, telephony-functionality, or user-data migration test.\n' >> "$REPORT"
 
