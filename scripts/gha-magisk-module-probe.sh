@@ -143,11 +143,14 @@ printf -- '- Rendered APK entries: **%s**\n\n' "$ENTRY_COUNT" >> "$REPORT"
 } >> "$REPORT"
 
 PHASE=locate-magisk-installer-cli
-MAGISK_CLI="$("$ADB" shell su 0 sh -c 'for p in /data/adb/magisk/magisk /sbin/magisk /debug_ramdisk/magisk /data/user_de/0/com.topjohnwu.magisk/install/magisk; do if [ -x "$p" ]; then echo "$p"; exit 0; fi; done; command -v magisk' 2>/dev/null | tr -d '\r')"
-[ -n "$MAGISK_CLI" ] || fail 'could not locate an executable Magisk CLI (checked Magisk data, ramdisk, and app install paths)'
+MAGISK_CLI="$("$ADB" shell su 0 sh -c 'for p in /data/adb/magisk/magisk /data/adb/magisk/magisk64 /data/adb/magisk/magisk32 /sbin/magisk /debug_ramdisk/magisk /data/user/0/com.topjohnwu.magisk/install/magisk /data/user_de/0/com.topjohnwu.magisk/install/magisk; do if [ -x "$p" ]; then echo "$p"; exit 0; fi; done; find /data/adb /data/user/0/com.topjohnwu.magisk /data/user_de/0/com.topjohnwu.magisk /sbin /debug_ramdisk -type f \( -name magisk -o -name magisk64 -o -name magisk32 \) -perm -111 -print -quit 2>/dev/null || true' 2>/dev/null | tr -d '\r')"
+[ -n "$MAGISK_CLI" ] || fail 'could not locate an executable Magisk CLI (searched Magisk data, ramdisk, and app-private directories)'
 "$ADB" shell su 0 test -x "$MAGISK_CLI" >/dev/null 2>&1 \
   || fail "Magisk module installer CLI is not executable: $MAGISK_CLI"
 printf -- '- Magisk CLI: `%s`\n' "$MAGISK_CLI" >> "$REPORT"
+MAGISK_CLI_VERSION="$("$ADB" shell su 0 "$MAGISK_CLI" -v 2>&1 | tr -d '\r')" \
+  || fail "Magisk CLI at $MAGISK_CLI did not run: $MAGISK_CLI_VERSION"
+printf -- '- Magisk CLI version: `%s`\n' "$MAGISK_CLI_VERSION" >> "$REPORT"
 PHASE=push-and-install-module
 "$ADB" push "$MODULE_ZIP" "$DEVICE_ZIP" >/dev/null
 if ! timeout 300 "$ADB" shell su 0 "$MAGISK_CLI" --install-module "$DEVICE_ZIP" > "$INSTALL_LOG" 2>&1; then
