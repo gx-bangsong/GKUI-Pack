@@ -9,6 +9,7 @@ RUNNER_TEMP="${RUNNER_TEMP:-$(mktemp -d)}"
 export PATH="$SDK_ROOT/platform-tools:$SDK_ROOT/cmdline-tools/latest/bin:$PATH"
 AVD_NAME="gkui-magisk-api-${API_LEVEL}"
 AVD_HOME="$HOME/.android/avd"
+export ANDROID_AVD_HOME="$AVD_HOME"
 IMAGE_DIR="$SDK_ROOT/system-images/android-${API_LEVEL}/default/x86_64"
 RAMDISK="$IMAGE_DIR/ramdisk.img"
 MAGISK_VERSION=v31.1
