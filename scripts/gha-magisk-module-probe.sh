@@ -19,6 +19,7 @@ DEVICE_ZIP=/data/local/tmp/GKUI-Pack-api26.zip
 MAGISK_CLI=''
 MODULE_ID=gkui-pack
 ADB_ROOT_LOG="$RUNNER_TEMP/adb-root-api26.log"
+MODULE_STATE_LOG="$RUNNER_TEMP/gkui-module-state-api26.log"
 PHASE=initialization
 
 device_root() {
@@ -47,7 +48,7 @@ annotate() {
 on_error() {
   local rc="$1" line="$2" command="$3" log_file line_text
   annotate error "GKUI module probe" "phase=$PHASE rc=$rc line=$line command=$command"
-  for log_file in "$BUILD_LOG" "$INSTALL_LOG" "$MANAGER_LOG" "$MAGISK_SETUP_LOG" "$ADB_ROOT_LOG"; do
+  for log_file in "$BUILD_LOG" "$INSTALL_LOG" "$MANAGER_LOG" "$MAGISK_SETUP_LOG" "$ADB_ROOT_LOG" "$MODULE_STATE_LOG"; do
     [ -f "$log_file" ] || continue
     while IFS= read -r line_text; do
       annotate notice "GKUI module diagnostic" "$(printf '%s' "$line_text" | cut -c1-300)"
@@ -60,7 +61,7 @@ trap 'on_error "$?" "$LINENO" "$BASH_COMMAND"' ERR
 fail() {
   annotate error "GKUI module probe" "phase=$PHASE $*"
   printf '\n**FAIL (phase=%s):** %s\n' "$PHASE" "$*" >> "$REPORT"
-  for log_file in "$BUILD_LOG" "$INSTALL_LOG" "$MANAGER_LOG" "$MAGISK_SETUP_LOG" "$ADB_ROOT_LOG"; do
+  for log_file in "$BUILD_LOG" "$INSTALL_LOG" "$MANAGER_LOG" "$MAGISK_SETUP_LOG" "$ADB_ROOT_LOG" "$MODULE_STATE_LOG"; do
     [ -f "$log_file" ] || continue
     {
       printf '\n### %s tail\n\n```text\n' "$(basename "$log_file")"
@@ -333,7 +334,28 @@ PHASE=verify-module-active
 ACTIVE_DIR="/data/adb/modules/$MODULE_ID"
 ACTIVE_STATE="$(device_root sh -c "test -f $ACTIVE_DIR/module.prop && test ! -f $ACTIVE_DIR/disable && echo active || echo inactive" \
   | tr -d '\r')"
-[ "$ACTIVE_STATE" = active ] || fail "module did not become active after reboot (state=$ACTIVE_STATE)"
+if [ "$ACTIVE_STATE" != active ]; then
+  {
+    echo "--- module directories ---"
+    device_root ls -la /data/adb/modules /data/adb/modules_update 2>&1 || true
+    echo "--- module directory listing ---"
+    device_root ls -laR "/data/adb/modules/$MODULE_ID" "/data/adb/modules_update/$MODULE_ID" 2>&1 || true
+    for module_dir in "/data/adb/modules/$MODULE_ID" "/data/adb/modules_update/$MODULE_ID"; do
+      for marker in module.prop disable remove .boot_flag keep-stock install.log last_boot.log; do
+        if device_root test -f "$module_dir/$marker"; then
+          echo "--- $module_dir/$marker ---"
+          device_root cat "$module_dir/$marker" 2>&1 || true
+        fi
+      done
+    done
+    echo "--- Magisk log ---"
+    device_root tail -n 120 /data/adb/magisk.log 2>&1 || true
+  } > "$MODULE_STATE_LOG" 2>&1
+  while IFS= read -r diagnostic_line; do
+    annotate error "Module activation diagnostic" "$(printf '%s' "$diagnostic_line" | cut -c1-300)"
+  done < "$MODULE_STATE_LOG"
+  fail "module did not become active after reboot (state=$ACTIVE_STATE)"
+fi
 
 {
   echo '## Mounted APK and PackageManager verification'
