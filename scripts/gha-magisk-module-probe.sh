@@ -16,13 +16,45 @@ INSTALL_LOG="$RUNNER_TEMP/gkui-module-install.log"
 DEVICE_ZIP=/data/local/tmp/GKUI-Pack-api26.zip
 MAGISK_CLI=/data/user_de/0/com.topjohnwu.magisk/install/magisk
 MODULE_ID=gkui-pack
+PHASE=initialization
 
 mkdir -p "$APK_DIR" "$DIST_DIR" "$DOWNLOAD_DIR"
 : > "$REPORT"
 printf '# GKUI-Pack Magisk module install probe (Android API 26)\n\n' >> "$REPORT"
 
+annotate() {
+  local level="$1" title="$2" message="$3"
+  message="$(printf '%s' "$message" | tr -cd '[:alnum:] .,:_=/+-')"
+  printf '::%s title=%s::%s\n' "$level" "$title" "$message"
+}
+
+on_error() {
+  local rc="$1" line="$2" command="$3" log_file line_text
+  annotate error "GKUI module probe" "phase=$PHASE rc=$rc line=$line command=$command"
+  for log_file in "$BUILD_LOG" "$INSTALL_LOG"; do
+    [ -f "$log_file" ] || continue
+    while IFS= read -r line_text; do
+      annotate notice "GKUI module diagnostic" "$(printf '%s' "$line_text" | cut -c1-300)"
+    done < <(tail -n 40 "$log_file")
+  done
+  return "$rc"
+}
+trap 'on_error "$?" "$LINENO" "$BASH_COMMAND"' ERR
+
 fail() {
-  printf '\n**FAIL:** %s\n' "$*" | tee -a "$REPORT" >&2
+  annotate error "GKUI module probe" "phase=$PHASE $*"
+  printf '\n**FAIL (phase=%s):** %s\n' "$PHASE" "$*" >> "$REPORT"
+  for log_file in "$BUILD_LOG" "$INSTALL_LOG"; do
+    [ -f "$log_file" ] || continue
+    {
+      printf '\n### %s tail\n\n```text\n' "$(basename "$log_file")"
+      tail -n 100 "$log_file"
+      printf '\n```\n'
+    } >> "$REPORT"
+  done
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+  fi
   exit 1
 }
 
@@ -40,6 +72,7 @@ export GH_TOKEN="${GH_TOKEN:?GH_TOKEN is required to download pinned release ass
 
 # Keep each download isolated, then copy into build.sh's expected flat APK directory.
 # This also catches a manifest that reuses an asset filename for different releases.
+PHASE=download-release-assets
 while IFS=$'\t' read -r app_id app_name package stock_package repo upstream license source_url tag asset sha signer version_code install_as mode confidence enabled; do
   [ -n "$app_id" ] || continue
   [ "$enabled" = true ] || continue
@@ -54,6 +87,7 @@ while IFS=$'\t' read -r app_id app_name package stock_package repo upstream lice
   cp "$app_download/$asset" "$APK_DIR/$asset"
 done < <(bash "$ROOT/build.sh" --emit-tsv)
 
+PHASE=build-and-preflight-real-module
 if ! APK_DIR="$APK_DIR" DIST_DIR="$DIST_DIR" \
      AAPT="$SDK_ROOT/build-tools/36.0.0/aapt" \
      APKSIGNER="$SDK_ROOT/build-tools/36.0.0/apksigner" \
@@ -71,6 +105,7 @@ printf -- '- Built normal-variant ZIP: `%s`\n- ZIP SHA-256: `%s`\n\n' \
 
 # Use the exact rendered manifest in the ZIP as the acceptance set: entries that
 # build.sh intentionally excludes must not be mistaken for installed modules.
+PHASE=inspect-rendered-module-manifest
 python3 - "$MODULE_ZIP" "$RUNNER_TEMP/gkui-module-expected.tsv" <<'PY'
 import re, sys, zipfile
 zip_path, out_path = sys.argv[1:]
@@ -104,14 +139,17 @@ printf -- '- Rendered APK entries: **%s**\n\n' "$ENTRY_COUNT" >> "$REPORT"
   echo
 } >> "$REPORT"
 
+PHASE=check-magisk-installer-cli
 "$ADB" shell "su 0 sh -c 'test -x $MAGISK_CLI'" >/dev/null 2>&1 \
   || fail "Magisk module installer CLI is not executable: $MAGISK_CLI"
+PHASE=push-and-install-module
 "$ADB" push "$MODULE_ZIP" "$DEVICE_ZIP" >/dev/null
 if ! timeout 300 "$ADB" shell "su 0 sh -c '$MAGISK_CLI --install-module $DEVICE_ZIP'" > "$INSTALL_LOG" 2>&1; then
   tail -n 120 "$INSTALL_LOG" >&2 || true
   fail 'Magisk --install-module failed; see the installer log artifact'
 fi
 
+PHASE=confirm-module-staged
 INSTALL_TARGET="$("$ADB" shell "su 0 sh -c 'test -f /data/adb/modules_update/$MODULE_ID/module.prop && echo modules_update || test -f /data/adb/modules/$MODULE_ID/module.prop && echo modules || true'" \
   | tr -d '\r')"
 [ -n "$INSTALL_TARGET" ] || {
@@ -121,6 +159,7 @@ INSTALL_TARGET="$("$ADB" shell "su 0 sh -c 'test -f /data/adb/modules_update/$MO
 printf -- '- Magisk installer staged the module in `/data/adb/%s/%s`.\n' "$INSTALL_TARGET" "$MODULE_ID" >> "$REPORT"
 
 "$ADB" shell rm -f "$DEVICE_ZIP" >/dev/null 2>&1 || true
+PHASE=reboot-and-boot-completion
 "$ADB" reboot
 if ! timeout 180 "$ADB" wait-for-device; then
   fail 'ADB did not reconnect after rebooting the module-enabled AVD'
@@ -135,11 +174,13 @@ for _ in $(seq 1 180); do
 done
 [ "$booted" = yes ] || fail 'module-enabled API 26 AVD did not reach sys.boot_completed'
 
+PHASE=verify-post-reboot-magisk-root
 ROOT_PROBE="$(timeout 30 "$ADB" shell su 0 id 2>&1 | tr -d '\r' || true)"
 printf -- '- Post-install boot: `sys.boot_completed=1`\n- Post-install root probe: `%s`\n\n' "$ROOT_PROBE" >> "$REPORT"
 printf '%s' "$ROOT_PROBE" | grep -q 'uid=0(root)' \
   || fail "Magisk root was not available after module reboot: $ROOT_PROBE"
 
+PHASE=verify-module-active
 ACTIVE_DIR="/data/adb/modules/$MODULE_ID"
 ACTIVE_STATE="$("$ADB" shell "su 0 sh -c 'test -f $ACTIVE_DIR/module.prop && test ! -f $ACTIVE_DIR/disable && echo active || echo inactive'" \
   | tr -d '\r')"
@@ -152,6 +193,7 @@ ACTIVE_STATE="$("$ADB" shell "su 0 sh -c 'test -f $ACTIVE_DIR/module.prop && tes
   echo '|---|---|---|---|'
 } >> "$REPORT"
 
+PHASE=verify-mounted-apks-and-package-manager
 while IFS=$'\t' read -r package name expected_sha; do
   module_apk="$ACTIVE_DIR/system/app/$name/$name.apk"
   module_sha="$("$ADB" shell su 0 sha256sum "$module_apk" 2>/dev/null | awk '{print $1}' | tr -d '\r')"
