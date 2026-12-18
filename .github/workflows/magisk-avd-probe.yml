@@ -58,6 +58,7 @@ jobs:
             ${{ runner.temp }}/gkui-module-install.log
             ${{ runner.temp }}/magisk-manager-launch-api26.log
             ${{ runner.temp }}/magisk-avd-runtime-setup-api26.log
+            ${{ runner.temp }}/adb-root-api26.log
             ${{ runner.temp }}/magisk-emulator-api-26.log
             ${{ runner.temp }}/magisk-patch-api-26.log
             ${{ runner.temp }}/avd-create.log

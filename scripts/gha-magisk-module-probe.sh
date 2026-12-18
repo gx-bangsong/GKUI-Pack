@@ -18,7 +18,21 @@ MAGISK_SETUP_LOG="$RUNNER_TEMP/magisk-avd-runtime-setup-api26.log"
 DEVICE_ZIP=/data/local/tmp/GKUI-Pack-api26.zip
 MAGISK_CLI=''
 MODULE_ID=gkui-pack
+ADB_ROOT_LOG="$RUNNER_TEMP/adb-root-api26.log"
 PHASE=initialization
+
+device_root() {
+  "$ADB" shell "$@"
+}
+
+ensure_adb_root() {
+  local identity
+  "$ADB" root > "$ADB_ROOT_LOG" 2>&1 || return 1
+  "$ADB" wait-for-device || return 1
+  identity="$(device_root id 2>&1 | tr -d '\r')"
+  printf '%s\n' "$identity" >> "$ADB_ROOT_LOG"
+  printf '%s' "$identity" | grep -q 'uid=0(root)' || return 1
+}
 
 mkdir -p "$APK_DIR" "$DIST_DIR" "$DOWNLOAD_DIR"
 : > "$REPORT"
@@ -33,7 +47,7 @@ annotate() {
 on_error() {
   local rc="$1" line="$2" command="$3" log_file line_text
   annotate error "GKUI module probe" "phase=$PHASE rc=$rc line=$line command=$command"
-  for log_file in "$BUILD_LOG" "$INSTALL_LOG" "$MANAGER_LOG" "$MAGISK_SETUP_LOG"; do
+  for log_file in "$BUILD_LOG" "$INSTALL_LOG" "$MANAGER_LOG" "$MAGISK_SETUP_LOG" "$ADB_ROOT_LOG"; do
     [ -f "$log_file" ] || continue
     while IFS= read -r line_text; do
       annotate notice "GKUI module diagnostic" "$(printf '%s' "$line_text" | cut -c1-300)"
@@ -46,7 +60,7 @@ trap 'on_error "$?" "$LINENO" "$BASH_COMMAND"' ERR
 fail() {
   annotate error "GKUI module probe" "phase=$PHASE $*"
   printf '\n**FAIL (phase=%s):** %s\n' "$PHASE" "$*" >> "$REPORT"
-  for log_file in "$BUILD_LOG" "$INSTALL_LOG" "$MANAGER_LOG" "$MAGISK_SETUP_LOG"; do
+  for log_file in "$BUILD_LOG" "$INSTALL_LOG" "$MANAGER_LOG" "$MAGISK_SETUP_LOG" "$ADB_ROOT_LOG"; do
     [ -f "$log_file" ] || continue
     {
       printf '\n### %s tail\n\n```text\n' "$(basename "$log_file")"
@@ -151,7 +165,7 @@ locate_magisk_cli() {
     /sbin/magisk /sbin/.magisk/magisk /debug_ramdisk/magisk /debug_ramdisk/.magisk/magisk \
     /data/user/0/com.topjohnwu.magisk/install/magisk \
     /data/user_de/0/com.topjohnwu.magisk/install/magisk; do
-    if "$ADB" shell su 0 test -x "$candidate" >/dev/null 2>&1; then
+    if device_root test -x "$candidate" >/dev/null 2>&1; then
       printf '%s' "$candidate"
       return 0
     fi
@@ -162,6 +176,7 @@ locate_magisk_cli() {
 # The ramdisk patch provides su but does not initialize the full live module
 # runtime. Run Magisk's own pinned AVD setup script used for module development.
 PHASE=initialize-official-magisk-avd-runtime
+ensure_adb_root || fail "Android emulator adbd did not provide root for Magisk runtime setup: $(cat "$ADB_ROOT_LOG" 2>/dev/null)"
 MAGISK_APK="${MAGISK_APK:?parent AVD probe must provide the checksum-verified Magisk APK}"
 [ -s "$MAGISK_APK" ] || fail "Magisk APK is missing: $MAGISK_APK"
 MAGISK_SOURCE_COMMIT=0972f67d97f9b6302b67c5171283330c74114b4a
@@ -202,7 +217,7 @@ chmod 0755 "$RUNTIME_DIR"/*
 mapfile -t RUNTIME_FILES < <(find "$RUNTIME_DIR" -maxdepth 1 -type f -print | sort)
 "$ADB" push "${RUNTIME_FILES[@]}" /data/local/tmp/ >/dev/null
 "$ADB" push "$MAGISK_APK" /data/local/tmp/magisk.apk >/dev/null
-if ! timeout 180 "$ADB" shell su 0 sh /data/local/tmp/avd_setup.sh > "$MAGISK_SETUP_LOG" 2>&1; then
+if ! timeout 180 "$ADB" shell sh /data/local/tmp/avd_setup.sh > "$MAGISK_SETUP_LOG" 2>&1; then
   tail -n 120 "$MAGISK_SETUP_LOG" >&2 || true
   fail 'official Magisk scripts/avd_setup.sh failed to initialize the module runtime'
 fi
@@ -215,10 +230,10 @@ for _ in $(seq 1 120); do
   sleep 1
 done
 [ "$booted" = yes ] || fail 'AVD did not finish startup after official Magisk runtime setup'
-ROOT_PROBE="$(timeout 30 "$ADB" shell su 0 id 2>&1 | tr -d '\r' || true)"
+ROOT_PROBE="$(timeout 30 "$ADB" shell id 2>&1 | tr -d '\r' || true)"
 printf '%s' "$ROOT_PROBE" | grep -q 'uid=0(root)' \
   || fail "Magisk root check failed after official AVD setup: $ROOT_PROBE"
-"$ADB" shell su 0 test -f /data/adb/magisk/util_functions.sh >/dev/null 2>&1 \
+device_root test -f /data/adb/magisk/util_functions.sh >/dev/null 2>&1 \
   || fail 'official Magisk AVD setup completed but util_functions.sh was not installed'
 printf -- '- Official Magisk v31.1 AVD runtime initialized using pinned avd_setup.sh; util_functions.sh is installed.\n' >> "$REPORT"
 
@@ -231,9 +246,9 @@ if [ -z "$MAGISK_CLI" ]; then
     echo '--- Magisk manager package ---'
     "$ADB" shell pm path com.topjohnwu.magisk 2>&1
     echo '--- /data/adb ---'
-    "$ADB" shell su 0 ls -la /data/adb 2>&1
+    device_root ls -la /data/adb 2>&1
     echo '--- /data/adb/magisk ---'
-    "$ADB" shell su 0 ls -la /data/adb/magisk 2>&1
+    device_root ls -la /data/adb/magisk 2>&1
     echo '--- Launch manager with Android intent ---'
     "$ADB" shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.topjohnwu.magisk 2>&1
     echo '--- Launch manager with monkey ---'
@@ -247,15 +262,15 @@ if [ -z "$MAGISK_CLI" ]; then
 fi
 MAGISK_INSTALL_METHOD=magisk-cli
 if [ -z "$MAGISK_CLI" ]; then
-  "$ADB" shell su 0 test -f /data/adb/magisk/util_functions.sh >/dev/null 2>&1 \
+  device_root test -f /data/adb/magisk/util_functions.sh >/dev/null 2>&1 \
     || fail 'Magisk CLI is unavailable and /data/adb/magisk/util_functions.sh is missing'
   MAGISK_INSTALL_METHOD=update-binary
   printf -- '- Installer method: direct Magisk update-binary entry point (util_functions.sh present; Magisk CLI unavailable).\n' >> "$REPORT"
 else
-  "$ADB" shell su 0 test -x "$MAGISK_CLI" >/dev/null 2>&1 \
+  device_root test -x "$MAGISK_CLI" >/dev/null 2>&1 \
     || fail "Magisk module installer CLI is not executable: $MAGISK_CLI"
   printf -- '- Magisk CLI: `%s`\n' "$MAGISK_CLI" >> "$REPORT"
-  MAGISK_CLI_VERSION="$("$ADB" shell su 0 "$MAGISK_CLI" -v 2>&1 | tr -d '\r')" \
+  MAGISK_CLI_VERSION="$(device_root "$MAGISK_CLI" -v 2>&1 | tr -d '\r')" \
     || fail "Magisk CLI at $MAGISK_CLI did not run: $MAGISK_CLI_VERSION"
   printf -- '- Magisk CLI version: `%s`\n' "$MAGISK_CLI_VERSION" >> "$REPORT"
 fi
@@ -263,7 +278,7 @@ fi
 PHASE=push-and-install-module
 "$ADB" push "$MODULE_ZIP" "$DEVICE_ZIP" >/dev/null
 if [ "$MAGISK_INSTALL_METHOD" = magisk-cli ]; then
-  if ! timeout 300 "$ADB" shell su 0 "$MAGISK_CLI" --install-module "$DEVICE_ZIP" > "$INSTALL_LOG" 2>&1; then
+  if ! timeout 300 "$ADB" shell "$MAGISK_CLI" --install-module "$DEVICE_ZIP" > "$INSTALL_LOG" 2>&1; then
     tail -n 120 "$INSTALL_LOG" >&2 || true
     fail 'Magisk --install-module failed; see the installer log artifact'
   fi
@@ -274,8 +289,8 @@ else
   chmod 0755 "$UPDATE_BINARY"
   DEVICE_UPDATE_BINARY=/data/local/tmp/gkui-update-binary
   "$ADB" push "$UPDATE_BINARY" "$DEVICE_UPDATE_BINARY" >/dev/null
-  "$ADB" shell su 0 chmod 0755 "$DEVICE_UPDATE_BINARY"
-  if ! timeout 300 "$ADB" shell su 0 sh "$DEVICE_UPDATE_BINARY" 3 1 "$DEVICE_ZIP" > "$INSTALL_LOG" 2>&1; then
+  device_root chmod 0755 "$DEVICE_UPDATE_BINARY"
+  if ! timeout 300 "$ADB" shell sh "$DEVICE_UPDATE_BINARY" 3 1 "$DEVICE_ZIP" > "$INSTALL_LOG" 2>&1; then
     tail -n 120 "$INSTALL_LOG" >&2 || true
     fail 'Magisk update-binary installation failed; see the installer log artifact'
   fi
@@ -283,7 +298,7 @@ else
 fi
 
 PHASE=confirm-module-staged
-INSTALL_TARGET="$("$ADB" shell "su 0 sh -c 'test -f /data/adb/modules_update/$MODULE_ID/module.prop && echo modules_update || test -f /data/adb/modules/$MODULE_ID/module.prop && echo modules || true'" \
+INSTALL_TARGET="$(device_root sh -c "test -f /data/adb/modules_update/$MODULE_ID/module.prop && echo modules_update || test -f /data/adb/modules/$MODULE_ID/module.prop && echo modules || true" \
   | tr -d '\r')"
 [ -n "$INSTALL_TARGET" ] || {
   tail -n 120 "$INSTALL_LOG" >&2 || true
@@ -308,14 +323,15 @@ done
 [ "$booted" = yes ] || fail 'module-enabled API 26 AVD did not reach sys.boot_completed'
 
 PHASE=verify-post-reboot-magisk-root
-ROOT_PROBE="$(timeout 30 "$ADB" shell su 0 id 2>&1 | tr -d '\r' || true)"
+ensure_adb_root || fail "adbd root unavailable after module reboot: $(cat "$ADB_ROOT_LOG" 2>/dev/null)"
+ROOT_PROBE="$(timeout 30 "$ADB" shell id 2>&1 | tr -d '\r' || true)"
 printf -- '- Post-install boot: `sys.boot_completed=1`\n- Post-install root probe: `%s`\n\n' "$ROOT_PROBE" >> "$REPORT"
 printf '%s' "$ROOT_PROBE" | grep -q 'uid=0(root)' \
   || fail "Magisk root was not available after module reboot: $ROOT_PROBE"
 
 PHASE=verify-module-active
 ACTIVE_DIR="/data/adb/modules/$MODULE_ID"
-ACTIVE_STATE="$("$ADB" shell "su 0 sh -c 'test -f $ACTIVE_DIR/module.prop && test ! -f $ACTIVE_DIR/disable && echo active || echo inactive'" \
+ACTIVE_STATE="$(device_root sh -c "test -f $ACTIVE_DIR/module.prop && test ! -f $ACTIVE_DIR/disable && echo active || echo inactive" \
   | tr -d '\r')"
 [ "$ACTIVE_STATE" = active ] || fail "module did not become active after reboot (state=$ACTIVE_STATE)"
 
@@ -329,7 +345,7 @@ ACTIVE_STATE="$("$ADB" shell "su 0 sh -c 'test -f $ACTIVE_DIR/module.prop && tes
 PHASE=verify-mounted-apks-and-package-manager
 while IFS=$'\t' read -r package name expected_sha; do
   module_apk="$ACTIVE_DIR/system/app/$name/$name.apk"
-  module_sha="$("$ADB" shell su 0 sha256sum "$module_apk" 2>/dev/null | awk '{print $1}' | tr -d '\r')"
+  module_sha="$(device_root sha256sum "$module_apk" 2>/dev/null | awk '{print $1}' | tr -d '\r')"
   [ "$module_sha" = "$expected_sha" ] \
     || fail "installed module APK checksum mismatch for $package (expected $expected_sha, got $module_sha)"
   package_path="$("$ADB" shell pm path "$package" 2>&1 | tr -d '\r')"
