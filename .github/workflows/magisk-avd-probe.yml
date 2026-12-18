@@ -61,6 +61,7 @@ jobs:
             ${{ runner.temp }}/adb-root-api26.log
             ${{ runner.temp }}/gkui-module-state-api26.log
             ${{ runner.temp }}/gkui-module-preboot-state-api26.log
+            ${{ runner.temp }}/gkui-module-probe-console.log
             ${{ runner.temp }}/magisk-emulator-api-26.log
             ${{ runner.temp }}/magisk-patch-api-26.log
             ${{ runner.temp }}/avd-create.log

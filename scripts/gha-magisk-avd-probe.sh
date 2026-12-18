@@ -192,6 +192,14 @@ echo 'Magisk ramdisk patch, cold boot, and su root check passed.' >> "$REPORT"
 
 if [ "${VERIFY_GKUI_MODULE:-0}" = 1 ]; then
   PHASE=build-and-flash-gkui-module
+  MODULE_PROBE_LOG="$RUNNER_TEMP/gkui-module-probe-console.log"
   annotate notice "Magisk module probe" "Building and installing the normal GKUI-Pack module on this disposable API 26 AVD"
-  MAGISK_APK="$MAGISK_APK" bash "$(dirname "${BASH_SOURCE[0]}")/gha-magisk-module-probe.sh"
+  if ! MAGISK_APK="$MAGISK_APK" bash "$(dirname "${BASH_SOURCE[0]}")/gha-magisk-module-probe.sh" > "$MODULE_PROBE_LOG" 2>&1; then
+    while IFS= read -r module_line; do
+      annotate error "GKUI module probe detail" "$(printf '%s' "$module_line" | cut -c1-300)"
+    done < <(tail -n 60 "$MODULE_PROBE_LOG")
+    cat "$MODULE_PROBE_LOG" >&2
+    exit 1
+  fi
+  cat "$MODULE_PROBE_LOG"
 fi
