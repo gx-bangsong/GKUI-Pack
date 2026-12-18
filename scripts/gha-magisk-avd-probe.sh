@@ -189,3 +189,9 @@ if ! printf '%s' "$SU_PROBE" | grep -q 'uid=0(root)'; then
 fi
 annotate notice "Magisk AVD" "Magisk su verified: $SU_PROBE; CLI=$MAGISK_CLI"
 echo 'Magisk ramdisk patch, cold boot, and su root check passed.' >> "$REPORT"
+
+if [ "${VERIFY_GKUI_MODULE:-0}" = 1 ]; then
+  PHASE=build-and-flash-gkui-module
+  annotate notice "Magisk module probe" "Building and installing the normal GKUI-Pack module on this disposable API 26 AVD"
+  bash "$(dirname "${BASH_SOURCE[0]}")/gha-magisk-module-probe.sh"
+fi

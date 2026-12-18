@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# Install the real, freshly-built GKUI-Pack Magisk module into the running API 26 AVD.
+# Invoked by gha-magisk-avd-probe.sh only after Magisk's su root check has passed.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+RUNNER_TEMP="${RUNNER_TEMP:-$(mktemp -d)}"
+ADB="${ADB:-$SDK_ROOT/platform-tools/adb}"
+APK_DIR="$RUNNER_TEMP/gkui-module-apks"
+DIST_DIR="$RUNNER_TEMP/gkui-module-dist"
+DOWNLOAD_DIR="$RUNNER_TEMP/gkui-module-downloads"
+REPORT="$RUNNER_TEMP/gkui-module-api-26.md"
+BUILD_LOG="$RUNNER_TEMP/gkui-module-build.log"
+INSTALL_LOG="$RUNNER_TEMP/gkui-module-install.log"
+DEVICE_ZIP=/data/local/tmp/GKUI-Pack-api26.zip
+MAGISK_CLI=/data/user_de/0/com.topjohnwu.magisk/install/magisk
+MODULE_ID=gkui-pack
+
+mkdir -p "$APK_DIR" "$DIST_DIR" "$DOWNLOAD_DIR"
+: > "$REPORT"
+printf '# GKUI-Pack Magisk module install probe (Android API 26)\n\n' >> "$REPORT"
+
+fail() {
+  printf '\n**FAIL:** %s\n' "$*" | tee -a "$REPORT" >&2
+  exit 1
+}
+
+[ -x "$ADB" ] || fail "adb executable not found: $ADB"
+[ -n "$SDK_ROOT" ] || fail 'ANDROID_HOME / ANDROID_SDK_ROOT is unset'
+command -v gh >/dev/null 2>&1 || fail 'GitHub CLI (gh) is unavailable'
+export GH_TOKEN="${GH_TOKEN:?GH_TOKEN is required to download pinned release assets}"
+
+{
+  echo '## Build the real module ZIP'
+  echo
+  echo 'Release assets are downloaded according to apps.yaml; build.sh verifies their recorded digests, APK metadata, package IDs, and signing certificates before packaging.'
+  echo
+} >> "$REPORT"
+
+# Keep each download isolated, then copy into build.sh's expected flat APK directory.
+# This also catches a manifest that reuses an asset filename for different releases.
+while IFS=$'\t' read -r app_id app_name package stock_package repo upstream license source_url tag asset sha signer version_code install_as mode confidence enabled; do
+  [ -n "$app_id" ] || continue
+  [ "$enabled" = true ] || continue
+  app_download="$DOWNLOAD_DIR/$app_id"
+  mkdir -p "$app_download"
+  printf 'Downloading %s (%s @ %s)\n' "$app_id" "$repo" "$tag"
+  gh release download "$tag" --repo "$repo" --pattern "$asset" --dir "$app_download"
+  [ -f "$app_download/$asset" ] || fail "release asset missing after download: $repo@$tag/$asset"
+  if [ -e "$APK_DIR/$asset" ]; then
+    fail "duplicate release asset filename in apps.yaml: $asset"
+  fi
+  cp "$app_download/$asset" "$APK_DIR/$asset"
+done < <(bash "$ROOT/build.sh" --emit-tsv)
+
+if ! APK_DIR="$APK_DIR" DIST_DIR="$DIST_DIR" \
+     AAPT="$SDK_ROOT/build-tools/36.0.0/aapt" \
+     APKSIGNER="$SDK_ROOT/build-tools/36.0.0/apksigner" \
+     VERSION=gkui-avd-api26 VERSION_CODE="$(date -u +%y%m%d%H)" \
+     bash "$ROOT/build.sh" --strict > "$BUILD_LOG" 2>&1; then
+  tail -n 100 "$BUILD_LOG" >&2 || true
+  fail 'build.sh --strict failed; see the build log artifact'
+fi
+
+MODULE_ZIP="$DIST_DIR/GKUI-Pack-gkui-avd-api26.zip"
+[ -s "$MODULE_ZIP" ] || fail "normal module ZIP was not produced: $MODULE_ZIP"
+ZIP_SHA256="$(sha256sum "$MODULE_ZIP" | awk '{print $1}')"
+printf -- '- Built normal-variant ZIP: `%s`\n- ZIP SHA-256: `%s`\n\n' \
+  "$(basename "$MODULE_ZIP")" "$ZIP_SHA256" >> "$REPORT"
+
+# Use the exact rendered manifest in the ZIP as the acceptance set: entries that
+# build.sh intentionally excludes must not be mistaken for installed modules.
+python3 - "$MODULE_ZIP" "$RUNNER_TEMP/gkui-module-expected.tsv" <<'PY'
+import re, sys, zipfile
+zip_path, out_path = sys.argv[1:]
+with zipfile.ZipFile(zip_path) as z:
+    text = z.read("customize.sh").decode("utf-8")
+m = re.search(r'APP_ENTRIES="\n(.*?)\n"', text, re.S)
+if not m:
+    raise SystemExit("rendered customize.sh does not contain APP_ENTRIES")
+rows = [line.strip() for line in m.group(1).splitlines() if line.strip()]
+if not rows:
+    raise SystemExit("rendered module has an empty APP_ENTRIES manifest")
+with open(out_path, "w", encoding="utf-8") as f:
+    for row in rows:
+        cells = row.split("|")
+        if len(cells) != 3:
+            raise SystemExit("malformed rendered APP_ENTRIES row: " + row)
+        package, name, digest = cells
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise SystemExit("invalid APK digest in rendered module: " + name)
+        f.write("\t".join(cells) + "\n")
+print("Rendered module entries:", len(rows))
+PY
+ENTRY_COUNT="$(wc -l < "$RUNNER_TEMP/gkui-module-expected.tsv" | tr -d ' ')"
+[ "$ENTRY_COUNT" -gt 0 ] || fail 'the built module contains no installable APK entries'
+printf -- '- Rendered APK entries: **%s**\n\n' "$ENTRY_COUNT" >> "$REPORT"
+
+{
+  echo '## Install through Magisk and reboot'
+  echo
+  echo 'The module is transferred to the disposable emulator and installed through Magisk CLI (`--install-module`), not by manually copying module files.'
+  echo
+} >> "$REPORT"
+
+"$ADB" shell "su 0 sh -c 'test -x $MAGISK_CLI'" >/dev/null 2>&1 \
+  || fail "Magisk module installer CLI is not executable: $MAGISK_CLI"
+"$ADB" push "$MODULE_ZIP" "$DEVICE_ZIP" >/dev/null
+if ! timeout 300 "$ADB" shell "su 0 sh -c '$MAGISK_CLI --install-module $DEVICE_ZIP'" > "$INSTALL_LOG" 2>&1; then
+  tail -n 120 "$INSTALL_LOG" >&2 || true
+  fail 'Magisk --install-module failed; see the installer log artifact'
+fi
+
+INSTALL_TARGET="$("$ADB" shell "su 0 sh -c 'test -f /data/adb/modules_update/$MODULE_ID/module.prop && echo modules_update || test -f /data/adb/modules/$MODULE_ID/module.prop && echo modules || true'" \
+  | tr -d '\r')"
+[ -n "$INSTALL_TARGET" ] || {
+  tail -n 120 "$INSTALL_LOG" >&2 || true
+  fail "Magisk installer returned success but $MODULE_ID was not staged"
+}
+printf -- '- Magisk installer staged the module in `/data/adb/%s/%s`.\n' "$INSTALL_TARGET" "$MODULE_ID" >> "$REPORT"
+
+"$ADB" shell rm -f "$DEVICE_ZIP" >/dev/null 2>&1 || true
+"$ADB" reboot
+if ! timeout 180 "$ADB" wait-for-device; then
+  fail 'ADB did not reconnect after rebooting the module-enabled AVD'
+fi
+booted=no
+for _ in $(seq 1 180); do
+  if [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+    booted=yes
+    break
+  fi
+  sleep 2
+done
+[ "$booted" = yes ] || fail 'module-enabled API 26 AVD did not reach sys.boot_completed'
+
+ROOT_PROBE="$(timeout 30 "$ADB" shell su 0 id 2>&1 | tr -d '\r' || true)"
+printf -- '- Post-install boot: `sys.boot_completed=1`\n- Post-install root probe: `%s`\n\n' "$ROOT_PROBE" >> "$REPORT"
+printf '%s' "$ROOT_PROBE" | grep -q 'uid=0(root)' \
+  || fail "Magisk root was not available after module reboot: $ROOT_PROBE"
+
+ACTIVE_DIR="/data/adb/modules/$MODULE_ID"
+ACTIVE_STATE="$("$ADB" shell "su 0 sh -c 'test -f $ACTIVE_DIR/module.prop && test ! -f $ACTIVE_DIR/disable && echo active || echo inactive'" \
+  | tr -d '\r')"
+[ "$ACTIVE_STATE" = active ] || fail "module did not become active after reboot (state=$ACTIVE_STATE)"
+
+{
+  echo '## Mounted APK and PackageManager verification'
+  echo
+  echo '| Package | Module APK digest | PackageManager path | Result |'
+  echo '|---|---|---|---|'
+} >> "$REPORT"
+
+while IFS=$'\t' read -r package name expected_sha; do
+  module_apk="$ACTIVE_DIR/system/app/$name/$name.apk"
+  module_sha="$("$ADB" shell su 0 sha256sum "$module_apk" 2>/dev/null | awk '{print $1}' | tr -d '\r')"
+  [ "$module_sha" = "$expected_sha" ] \
+    || fail "installed module APK checksum mismatch for $package (expected $expected_sha, got $module_sha)"
+  package_path="$("$ADB" shell pm path "$package" 2>&1 | tr -d '\r')"
+  printf '%s\n' "$package_path" | grep -Fq "/system/app/$name/$name.apk" \
+    || fail "PackageManager did not register $package from the module mount: $package_path"
+  printf '| `%s` | `%s` | `%s` | PASS |\n' \
+    "$package" "$module_sha" "$package_path" >> "$REPORT"
+done < "$RUNNER_TEMP/gkui-module-expected.tsv"
+
+printf '\n**PASS:** Magisk installed and activated the rendered GKUI-Pack module; the AVD rebooted and PackageManager resolved all %s module APK(s) from `/system/app`.\n\n' \
+  "$ENTRY_COUNT" >> "$REPORT"
+printf 'Scope: normal GKUI-Pack module ZIP only; API 26 x86_64 disposable AVD. This is not a privileged-variant, API 36, real-device, telephony-functionality, or user-data migration test.\n' >> "$REPORT"
+
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+fi
+cat "$REPORT"
