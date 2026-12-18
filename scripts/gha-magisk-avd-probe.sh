@@ -165,9 +165,9 @@ PHASE=verify-magisk
 annotate notice "Magisk AVD" "Patched AVD reached sys.boot_completed"
 
 MAGISK_PACKAGE_PATH="$("$ADB" shell pm path com.topjohnwu.magisk 2>&1 | tr -d '\r')"
-MAGISK_CLI="$("$ADB" shell magisk -v 2>&1 | tr -d '\r' || true)"
+MAGISK_CLI="$(timeout 15 "$ADB" shell su 0 sh -c '/data/user_de/0/com.topjohnwu.magisk/install/magisk -v' 2>&1 | tr -d '\r' || true)"
 MAGISK_DAEMON="$("$ADB" shell pidof magiskd 2>&1 | tr -d '\r' || true)"
-SU_PROBE="$(timeout 30 "$ADB" shell su -c id 2>&1 | tr -d '\r' || true)"
+SU_PROBE="$(timeout 30 "$ADB" shell su 0 id 2>&1 | tr -d '\r' || true)"
 {
   echo "Post-patch fingerprint: $("$ADB" shell getprop ro.build.fingerprint | tr -d '\r')"
   echo "Magisk package: $MAGISK_PACKAGE_PATH"
