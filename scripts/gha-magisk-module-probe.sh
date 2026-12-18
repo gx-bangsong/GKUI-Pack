@@ -403,9 +403,8 @@ if [ "$ACTIVE_STATE" != active ]; then
     echo "--- Magisk-related logcat ---"
     device_root logcat -d 2>&1 | grep -i magisk | tail -n 100 || true
   } > "$MODULE_STATE_LOG" 2>&1
-  while IFS= read -r diagnostic_line; do
-    annotate error "Module activation diagnostic" "$(printf '%s' "$diagnostic_line" | cut -c1-300)"
-  done < "$MODULE_STATE_LOG"
+  MODULE_STATE_SUMMARY="$(device_root sh -c "d='$ACTIVE_DIR'; u='/data/adb/modules_update/$MODULE_ID'; echo active-dir; ls -ld \"\$d\" 2>&1; echo update-dir; ls -ld \"\$u\" 2>&1; for f in module.prop disable remove .boot_flag last_boot.log install.log; do for p in \"\$d/\$f\" \"\$u/\$f\"; do if [ -e \"\$p\" ]; then echo ---\$p; head -n 8 \"\$p\" 2>&1; fi; done; done; echo module-files; find \"\$d\" -maxdepth 4 -type f 2>&1 | head -n 30" 2>&1 | tr '\r\n' ' ' | cut -c1-1800 || true)"
+  annotate error "Module state summary" "${MODULE_STATE_SUMMARY:-no module state output}"
   fail "module did not become active after reboot (state=$ACTIVE_STATE)"
 fi
 
