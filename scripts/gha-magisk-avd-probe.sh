@@ -22,7 +22,21 @@ ADB="$SDK_ROOT/platform-tools/adb"
 EMULATOR="$SDK_ROOT/emulator/emulator"
 AVDMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/avdmanager"
 EMULATOR_PID=''
+PHASE=initialization
 mkdir -p "$RUNNER_TEMP"
+
+annotate() {
+  local level="$1" title="$2" message="$3"
+  message="$(printf '%s' "$message" | tr -cd '[:alnum:] .,:_=/+-')"
+  printf '::%s title=%s::%s\n' "$level" "$title" "$message"
+}
+
+on_error() {
+  local rc="$1" line="$2" command="$3"
+  annotate error "Magisk AVD experiment" "phase=$PHASE rc=$rc line=$line command=$command"
+  return "$rc"
+}
+trap 'on_error "$?" "$LINENO" "$BASH_COMMAND"' ERR
 
 finish() {
   rc=$?
@@ -33,9 +47,13 @@ finish() {
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$REPORT" ]; then
     cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
   fi
-  if [ "$rc" -ne 0 ] && [ -f "$EMULATOR_LOG" ]; then
-    printf '\n--- emulator log tail ---\n' >&2
-    tail -n 100 "$EMULATOR_LOG" >&2 || true
+  if [ "$rc" -ne 0 ]; then
+    for log in "$PATCH_LOG" "$EMULATOR_LOG"; do
+      [ -f "$log" ] || continue
+      while IFS= read -r line; do
+        annotate notice "Magisk diagnostic" "$(printf '%s' "$line" | cut -c1-400)"
+      done < <(tail -n 25 "$log")
+    done
   fi
   exit "$rc"
 }
@@ -46,6 +64,8 @@ for tool in "$ADB" "$EMULATOR" "$AVDMANAGER"; do
 done
 [ -f "$RAMDISK" ] || { echo "Missing AVD ramdisk: $RAMDISK" >&2; exit 2; }
 
+PHASE=avd-create
+annotate notice "Magisk AVD" "Creating Android API 26 x86_64 AVD"
 if [ -e /dev/kvm ]; then sudo chmod 666 /dev/kvm; fi
 mkdir -p "$AVD_HOME"
 printf 'no\n' | "$AVDMANAGER" create avd --force --name "$AVD_NAME" \
@@ -71,6 +91,8 @@ s = s[:start] + "# Keep the pinned helper/APK busybox; do not download an unpinn
 p.write_text(s)
 PY
 
+PHASE=download-and-prepare
+annotate notice "Magisk AVD" "Downloading pinned official Magisk $MAGISK_VERSION APK"
 export GH_TOKEN="${GH_TOKEN:?GH_TOKEN is required}"
 gh release download "$MAGISK_VERSION" -R topjohnwu/Magisk \
   -p "$MAGISK_ASSET" -D "$RUNNER_TEMP"
@@ -82,10 +104,13 @@ printf '%s  %s\n' "$MAGISK_SHA256" "$MAGISK_APK" | sha256sum --check --status ||
 cp "$RUNNER_TEMP/ramdisk.original.img" "$RUNNER_TEMP/MagiskOnEmulator/ramdisk.img"
 cp "$MAGISK_APK" "$RUNNER_TEMP/MagiskOnEmulator/magisk.apk"
 
+PHASE=boot-stock-avd
+annotate notice "Magisk AVD" "Starting stock AVD before ramdisk patch"
 "$EMULATOR" -avd "$AVD_NAME" -no-window -no-snapshot -noaudio -no-boot-anim \
   -gpu swiftshader_indirect -accel auto > "$EMULATOR_LOG" 2>&1 &
 EMULATOR_PID=$!
 timeout 120 "$ADB" wait-for-device
+annotate notice "Magisk AVD" "Stock AVD connected to adb"
 for _ in $(seq 1 180); do
   if [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then break; fi
   sleep 2
@@ -93,6 +118,7 @@ done
 [ "$("$ADB" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || {
   echo 'Unpatched AVD did not finish booting' >&2; exit 1;
 }
+annotate notice "Magisk AVD" "Stock AVD fully booted"
 
 {
   echo "Creating API ${API_LEVEL} AVD and patching its ramdisk with Magisk ${MAGISK_VERSION}."
@@ -100,6 +126,8 @@ done
   echo "Original ramdisk SHA-256: $(cut -d' ' -f1 "$RUNNER_TEMP/ramdisk.original.sha256")"
 } > "$REPORT"
 
+PHASE=patch-ramdisk
+annotate notice "Magisk AVD" "Running pinned MagiskOnEmulator ramdisk patch"
 (
   cd "$RUNNER_TEMP/MagiskOnEmulator"
   bash ./patch.sh
@@ -110,6 +138,7 @@ done
 [ -s "$RUNNER_TEMP/MagiskOnEmulator/ramdisk.img" ] || {
   echo 'Patcher did not produce ramdisk.img' >&2; exit 1;
 }
+annotate notice "Magisk AVD" "Ramdisk patched; shutting down stock AVD"
 
 # Stop the stock image before replacing its ramdisk, then cold boot the patched image.
 "$ADB" emu kill >/dev/null 2>&1 || true
@@ -118,16 +147,21 @@ EMULATOR_PID=''
 cp "$RUNNER_TEMP/MagiskOnEmulator/ramdisk.img" "$RUNNER_TEMP/ramdisk.patched.img"
 cp "$RUNNER_TEMP/ramdisk.patched.img" "$RAMDISK"
 printf 'Patched ramdisk SHA-256: %s\n' "$(sha256sum "$RAMDISK" | cut -d' ' -f1)" >> "$REPORT"
+PHASE=boot-patched-avd
+annotate notice "Magisk AVD" "Cold-booting AVD with patched ramdisk"
 "$EMULATOR" -avd "$AVD_NAME" -no-window -no-snapshot -noaudio -no-boot-anim \
   -gpu swiftshader_indirect -accel auto > "$EMULATOR_LOG" 2>&1 &
 EMULATOR_PID=$!
 timeout 120 "$ADB" wait-for-device
+annotate notice "Magisk AVD" "Patched AVD connected to adb"
 booted=no
 for _ in $(seq 1 180); do
   if [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then booted=yes; break; fi
   sleep 2
 done
 [ "$booted" = yes ] || { echo 'Patched AVD did not finish booting' >&2; exit 1; }
+PHASE=verify-magisk
+annotate notice "Magisk AVD" "Patched AVD reached sys.boot_completed"
 
 MAGISK_PACKAGE_PATH="$("$ADB" shell pm path com.topjohnwu.magisk 2>&1 | tr -d '\r')"
 MAGISK_CLI="$("$ADB" shell magisk -v 2>&1 | tr -d '\r' || true)"
