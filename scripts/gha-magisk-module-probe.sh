@@ -403,7 +403,21 @@ if [ "$ACTIVE_STATE" != active ]; then
     echo "--- Magisk-related logcat ---"
     device_root logcat -d 2>&1 | grep -i magisk | tail -n 100 || true
   } > "$MODULE_STATE_LOG" 2>&1
-  MODULE_STATE_SUMMARY="$(device_root sh -c "d='$ACTIVE_DIR'; u='/data/adb/modules_update/$MODULE_ID'; echo active-dir; ls -ld \"\$d\" 2>&1; echo update-dir; ls -ld \"\$u\" 2>&1; for f in module.prop disable remove .boot_flag last_boot.log install.log; do for p in \"\$d/\$f\" \"\$u/\$f\"; do if [ -e \"\$p\" ]; then echo ---\$p; head -n 8 \"\$p\" 2>&1; fi; done; done; echo module-files; find \"\$d\" -maxdepth 4 -type f 2>&1 | head -n 30" 2>&1 | tr '\r\n' ' ' | cut -c1-1800 || true)"
+  MODULE_STATE_SUMMARY="$(
+    for module_dir in "$ACTIVE_DIR" "/data/adb/modules_update/$MODULE_ID"; do
+      echo "module-dir=$module_dir"
+      device_root ls -ld "$module_dir" 2>&1 || true
+      for marker in module.prop disable remove .boot_flag last_boot.log install.log; do
+        if device_root test -f "$module_dir/$marker"; then
+          echo "--- $module_dir/$marker"
+          device_root head -n 8 "$module_dir/$marker" 2>&1 || true
+        else
+          [ "$marker" = module.prop ] && echo "missing=$module_dir/$marker"
+        fi
+      done
+      device_root find "$module_dir" -maxdepth 4 -type f 2>&1 | head -n 30 || true
+    done | tr '\r\n' ' ' | cut -c1-1800
+  )"
   annotate error "Module state summary" "${MODULE_STATE_SUMMARY:-no module state output}"
   fail "module did not become active after reboot (state=$ACTIVE_STATE)"
 fi
