@@ -20,6 +20,7 @@ MAGISK_CLI=''
 MODULE_ID=gkui-pack
 ADB_ROOT_LOG="$RUNNER_TEMP/adb-root-api26.log"
 MODULE_STATE_LOG="$RUNNER_TEMP/gkui-module-state-api26.log"
+PREBOOT_MODULE_LOG="$RUNNER_TEMP/gkui-module-preboot-state-api26.log"
 PHASE=initialization
 
 device_root() {
@@ -48,7 +49,7 @@ annotate() {
 on_error() {
   local rc="$1" line="$2" command="$3" log_file line_text
   annotate error "GKUI module probe" "phase=$PHASE rc=$rc line=$line command=$command"
-  for log_file in "$BUILD_LOG" "$INSTALL_LOG" "$MANAGER_LOG" "$MAGISK_SETUP_LOG" "$ADB_ROOT_LOG" "$MODULE_STATE_LOG"; do
+  for log_file in "$BUILD_LOG" "$INSTALL_LOG" "$MANAGER_LOG" "$MAGISK_SETUP_LOG" "$ADB_ROOT_LOG" "$MODULE_STATE_LOG" "$PREBOOT_MODULE_LOG"; do
     [ -f "$log_file" ] || continue
     while IFS= read -r line_text; do
       annotate notice "GKUI module diagnostic" "$(printf '%s' "$line_text" | cut -c1-300)"
@@ -61,7 +62,7 @@ trap 'on_error "$?" "$LINENO" "$BASH_COMMAND"' ERR
 fail() {
   annotate error "GKUI module probe" "phase=$PHASE $*"
   printf '\n**FAIL (phase=%s):** %s\n' "$PHASE" "$*" >> "$REPORT"
-  for log_file in "$BUILD_LOG" "$INSTALL_LOG" "$MANAGER_LOG" "$MAGISK_SETUP_LOG" "$ADB_ROOT_LOG" "$MODULE_STATE_LOG"; do
+  for log_file in "$BUILD_LOG" "$INSTALL_LOG" "$MANAGER_LOG" "$MAGISK_SETUP_LOG" "$ADB_ROOT_LOG" "$MODULE_STATE_LOG" "$PREBOOT_MODULE_LOG"; do
     [ -f "$log_file" ] || continue
     {
       printf '\n### %s tail\n\n```text\n' "$(basename "$log_file")"
@@ -306,6 +307,17 @@ INSTALL_TARGET="$(device_root sh -c "test -f /data/adb/modules_update/$MODULE_ID
   fail "Magisk installer returned success but $MODULE_ID was not staged"
 }
 printf -- '- Magisk installer staged the module in `/data/adb/%s/%s`.\n' "$INSTALL_TARGET" "$MODULE_ID" >> "$REPORT"
+{
+  echo "install_target=$INSTALL_TARGET"
+  echo "--- module files before reboot ---"
+  device_root ls -laR "/data/adb/$INSTALL_TARGET/$MODULE_ID" 2>&1 || true
+  echo "--- staged module.prop ---"
+  device_root cat "/data/adb/$INSTALL_TARGET/$MODULE_ID/module.prop" 2>&1 || true
+  echo "--- staged APK entry count ---"
+  device_root find "/data/adb/$INSTALL_TARGET/$MODULE_ID/system/app" -type f -name '*.apk' 2>&1 | wc -l
+  echo "--- staged install log ---"
+  device_root tail -n 80 "/data/adb/$INSTALL_TARGET/$MODULE_ID/install.log" 2>&1 || true
+} > "$PREBOOT_MODULE_LOG" 2>&1
 
 "$ADB" shell rm -f "$DEVICE_ZIP" >/dev/null 2>&1 || true
 PHASE=reboot-and-boot-completion
@@ -357,6 +369,8 @@ ACTIVE_STATE="$(device_root sh -c "test -f $ACTIVE_DIR/module.prop && test ! -f 
   | tr -d '\r')"
 if [ "$ACTIVE_STATE" != active ]; then
   {
+    echo "--- pre-reboot module state ---"
+    cat "$PREBOOT_MODULE_LOG" 2>/dev/null || true
     echo "--- module directories ---"
     device_root ls -la /data/adb/modules /data/adb/modules_update 2>&1 || true
     echo "--- module directory listing ---"
@@ -371,6 +385,8 @@ if [ "$ACTIVE_STATE" != active ]; then
     done
     echo "--- Magisk log ---"
     device_root tail -n 120 /data/adb/magisk.log 2>&1 || true
+    echo "--- Magisk-related logcat ---"
+    device_root logcat -d 2>&1 | grep -i magisk | tail -n 100 || true
   } > "$MODULE_STATE_LOG" 2>&1
   while IFS= read -r diagnostic_line; do
     annotate error "Module activation diagnostic" "$(printf '%s' "$diagnostic_line" | cut -c1-300)"
