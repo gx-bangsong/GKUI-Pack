@@ -318,10 +318,12 @@ printf -- '- Magisk installer staged the module in `/data/adb/%s/%s`.\n' "$INSTA
   echo "--- staged module.prop ---"
   device_root cat "/data/adb/$INSTALL_TARGET/$MODULE_ID/module.prop" 2>&1 || true
   echo "--- staged APK entry count ---"
-  device_root find "/data/adb/$INSTALL_TARGET/$MODULE_ID/system/app" -type f -name '*.apk' 2>&1 | wc -l
+  APK_COUNT="$(device_root find "/data/adb/$INSTALL_TARGET/$MODULE_ID/system/app" -type f -name '*.apk' 2>&1 | wc -l || true)"
+  echo "staged_apk_count=$APK_COUNT"
   echo "--- staged install log ---"
   device_root tail -n 80 "/data/adb/$INSTALL_TARGET/$MODULE_ID/install.log" 2>&1 || true
 } > "$PREBOOT_MODULE_LOG" 2>&1
+echo '[module probe] pre-reboot module snapshot captured'
 
 "$ADB" shell rm -f "$DEVICE_ZIP" >/dev/null 2>&1 || true
 PHASE=reboot-and-boot-completion
