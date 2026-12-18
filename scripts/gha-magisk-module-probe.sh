@@ -51,6 +51,9 @@ fail() {
       tail -n 100 "$log_file"
       printf '\n```\n'
     } >> "$REPORT"
+    while IFS= read -r line_text; do
+      annotate notice "GKUI module diagnostic" "$(printf '%s' "$line_text" | cut -c1-300)"
+    done < <(tail -n 40 "$log_file")
   done
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
@@ -140,11 +143,11 @@ printf -- '- Rendered APK entries: **%s**\n\n' "$ENTRY_COUNT" >> "$REPORT"
 } >> "$REPORT"
 
 PHASE=check-magisk-installer-cli
-"$ADB" shell "su 0 sh -c 'test -x $MAGISK_CLI'" >/dev/null 2>&1 \
+"$ADB" shell su 0 test -x "$MAGISK_CLI" >/dev/null 2>&1 \
   || fail "Magisk module installer CLI is not executable: $MAGISK_CLI"
 PHASE=push-and-install-module
 "$ADB" push "$MODULE_ZIP" "$DEVICE_ZIP" >/dev/null
-if ! timeout 300 "$ADB" shell "su 0 sh -c '$MAGISK_CLI --install-module $DEVICE_ZIP'" > "$INSTALL_LOG" 2>&1; then
+if ! timeout 300 "$ADB" shell su 0 "$MAGISK_CLI" --install-module "$DEVICE_ZIP" > "$INSTALL_LOG" 2>&1; then
   tail -n 120 "$INSTALL_LOG" >&2 || true
   fail 'Magisk --install-module failed; see the installer log artifact'
 fi
