@@ -83,8 +83,6 @@ fail() {
 [ -n "$SDK_ROOT" ] || fail 'ANDROID_HOME / ANDROID_SDK_ROOT is unset'
 command -v gh >/dev/null 2>&1 || fail 'GitHub CLI (gh) is unavailable'
 export GH_TOKEN="${GH_TOKEN:?GH_TOKEN is required to download pinned release assets}"
-PS4='+module-probe ${BASH_SOURCE}:${LINENO}: '
-set -x
 
 {
   echo '## Build the real module ZIP'
@@ -347,21 +345,24 @@ if ! timeout 180 "$ADB" shell sh /data/local/tmp/avd_setup.sh >> "$MAGISK_SETUP_
   tail -n 120 "$MAGISK_SETUP_LOG" >&2 || true
   fail 'official Magisk AVD setup failed while activating the module after reboot'
 fi
-booted=no
-for _ in $(seq 1 120); do
-  if [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
-    booted=yes
+framework_ready=no
+for _ in $(seq 1 90); do
+  ZYGOTE_STATE="$("$ADB" shell getprop init.svc.zygote 2>/dev/null | tr -d '\r')"
+  SETTINGS_PATH="$("$ADB" shell pm path com.android.settings 2>/dev/null | tr -d '\r')"
+  if [ "$ZYGOTE_STATE" = running ] && printf '%s' "$SETTINGS_PATH" | grep -q '^package:'; then
+    framework_ready=yes
     break
   fi
   sleep 1
 done
-[ "$booted" = yes ] || fail 'AVD did not complete Magisk AVD startup after the post-install reboot'
-printf -- '- Device rebooted; official Magisk AVD startup sequence then processed pending module updates.\\n' >> "$REPORT"
+[ "$framework_ready" = yes ] \
+  || fail "Android framework was not ready after official Magisk AVD startup (zygote=$ZYGOTE_STATE settings=$SETTINGS_PATH)"
+printf -- '- Device rebooted; official Magisk AVD startup sequence processed pending module updates and PackageManager is responsive.\\n' >> "$REPORT"
 
 PHASE=verify-post-reboot-magisk-root
 ensure_adb_root || fail "adbd root unavailable after module reboot: $(cat "$ADB_ROOT_LOG" 2>/dev/null)"
 ROOT_PROBE="$(timeout 30 "$ADB" shell id 2>&1 | tr -d '\r' || true)"
-printf -- '- Post-install boot: `sys.boot_completed=1`\n- Post-install root probe: `%s`\n\n' "$ROOT_PROBE" >> "$REPORT"
+printf -- '- Post-reboot Magisk runtime root probe: `%s`\n\n' "$ROOT_PROBE" >> "$REPORT"
 printf '%s' "$ROOT_PROBE" | grep -q 'uid=0(root)' \
   || fail "Magisk root was not available after module reboot: $ROOT_PROBE"
 
