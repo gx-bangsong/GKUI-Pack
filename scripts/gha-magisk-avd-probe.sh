@@ -195,10 +195,17 @@ if [ "${VERIFY_GKUI_MODULE:-0}" = 1 ]; then
   MODULE_PROBE_LOG="$RUNNER_TEMP/gkui-module-probe-console.log"
   annotate notice "Magisk module probe" "Building and installing the normal GKUI-Pack module on this disposable API 26 AVD"
   if ! MAGISK_APK="$MAGISK_APK" bash "$(dirname "${BASH_SOURCE[0]}")/gha-magisk-module-probe.sh" > "$MODULE_PROBE_LOG" 2>&1; then
-    while IFS= read -r module_line; do
-      annotate error "GKUI module probe detail" "$(printf '%s' "$module_line" | cut -c1-300)"
-    done < <(tail -n 60 "$MODULE_PROBE_LOG")
-    cat "$MODULE_PROBE_LOG" >&2
+    MODULE_FAILURE="$(grep -E '::error|phase=|FAIL|failed|not active|inactive|missing|unavailable' "$MODULE_PROBE_LOG" | tail -n 4 | tr '\n' ' ' | cut -c1-1500)"
+    [ -n "$MODULE_FAILURE" ] || MODULE_FAILURE="module probe returned nonzero; last output: $(tail -n 8 "$MODULE_PROBE_LOG" | tr '\n' ' ' | cut -c1-1200)"
+    annotate error "GKUI module probe failure" "$MODULE_FAILURE"
+    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+      {
+        printf '\n## GKUI module probe failure details\n\n```text\n'
+        tail -n 120 "$MODULE_PROBE_LOG"
+        printf '\n```\n'
+      } >> "$GITHUB_STEP_SUMMARY"
+    fi
+    tail -n 80 "$MODULE_PROBE_LOG" >&2
     exit 1
   fi
   cat "$MODULE_PROBE_LOG"
