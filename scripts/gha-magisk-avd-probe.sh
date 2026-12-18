@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# Disposable API 26 AVD experiment: patch its ramdisk with Magisk, cold boot, inspect.
+set -euo pipefail
+
+API_LEVEL=26
+SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+[ -n "$SDK_ROOT" ] || { echo 'ANDROID_HOME / ANDROID_SDK_ROOT is unset' >&2; exit 2; }
+RUNNER_TEMP="${RUNNER_TEMP:-$(mktemp -d)}"
+export PATH="$SDK_ROOT/platform-tools:$SDK_ROOT/cmdline-tools/latest/bin:$PATH"
+AVD_NAME="gkui-magisk-api-${API_LEVEL}"
+AVD_HOME="$HOME/.android/avd"
+IMAGE_DIR="$SDK_ROOT/system-images/android-${API_LEVEL}/default/x86_64"
+RAMDISK="$IMAGE_DIR/ramdisk.img"
+MAGISK_VERSION=v31.1
+MAGISK_ASSET=app-debug.apk
+MAGISK_SHA256=b983c975663feebaaf0bcc63fe57a8c4406914ec2b4a08fa3259bca817a10778
+PATCHER_COMMIT=2561f3f06d523b038bb7055522cb024b33995f17
+REPORT="$RUNNER_TEMP/magisk-avd-api-${API_LEVEL}.md"
+EMULATOR_LOG="$RUNNER_TEMP/magisk-emulator-api-${API_LEVEL}.log"
+PATCH_LOG="$RUNNER_TEMP/magisk-patch-api-${API_LEVEL}.log"
+ADB="$SDK_ROOT/platform-tools/adb"
+EMULATOR="$SDK_ROOT/emulator/emulator"
+AVDMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/avdmanager"
+EMULATOR_PID=''
+mkdir -p "$RUNNER_TEMP"
+
+finish() {
+  rc=$?
+  if [ -n "$EMULATOR_PID" ]; then
+    "$ADB" emu kill >/dev/null 2>&1 || true
+    wait "$EMULATOR_PID" >/dev/null 2>&1 || true
+  fi
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$REPORT" ]; then
+    cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+  fi
+  if [ "$rc" -ne 0 ] && [ -f "$EMULATOR_LOG" ]; then
+    printf '\n--- emulator log tail ---\n' >&2
+    tail -n 100 "$EMULATOR_LOG" >&2 || true
+  fi
+  exit "$rc"
+}
+trap finish EXIT
+
+for tool in "$ADB" "$EMULATOR" "$AVDMANAGER"; do
+  [ -x "$tool" ] || { echo "Missing Android tool: $tool" >&2; exit 2; }
+done
+[ -f "$RAMDISK" ] || { echo "Missing AVD ramdisk: $RAMDISK" >&2; exit 2; }
+
+if [ -e /dev/kvm ]; then sudo chmod 666 /dev/kvm; fi
+mkdir -p "$AVD_HOME"
+printf 'no\n' | "$AVDMANAGER" create avd --force --name "$AVD_NAME" \
+  --package "system-images;android-${API_LEVEL};default;x86_64" > "$RUNNER_TEMP/avd-create.log" 2>&1
+
+cp "$RAMDISK" "$RUNNER_TEMP/ramdisk.original.img"
+sha256sum "$RUNNER_TEMP/ramdisk.original.img" > "$RUNNER_TEMP/ramdisk.original.sha256"
+
+# Pin the community AVD patch helper to an immutable commit. Remove its optional
+# raw.githubusercontent.com busybox fetch; Magisk's APK provides the matching
+# x86/x86_64 tools, and CI only allows github.com/API/codeload endpoints.
+git init "$RUNNER_TEMP/MagiskOnEmulator" >/dev/null
+git -C "$RUNNER_TEMP/MagiskOnEmulator" remote add origin https://github.com/shakalaca/MagiskOnEmulator.git
+git -C "$RUNNER_TEMP/MagiskOnEmulator" fetch --depth=1 origin "$PATCHER_COMMIT"
+git -C "$RUNNER_TEMP/MagiskOnEmulator" checkout --detach FETCH_HEAD >/dev/null
+python3 - "$RUNNER_TEMP/MagiskOnEmulator/process.sh" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+s = p.read_text()
+start = s.index("# Use x86_64 busybox instead of built-in one.")
+end = s.index("# END", start) + len("# END")
+s = s[:start] + "# Keep the pinned helper/APK busybox; do not download an unpinned binary.\n" + s[end:]
+p.write_text(s)
+PY
+
+export GH_TOKEN="${GH_TOKEN:?GH_TOKEN is required}"
+gh release download "$MAGISK_VERSION" -R topjohnwu/Magisk \
+  -p "$MAGISK_ASSET" -D "$RUNNER_TEMP"
+MAGISK_APK="$RUNNER_TEMP/$MAGISK_ASSET"
+printf '%s  %s\n' "$MAGISK_SHA256" "$MAGISK_APK" | sha256sum --check --status || {
+  echo 'Official Magisk APK digest mismatch' >&2
+  exit 1
+}
+cp "$RUNNER_TEMP/ramdisk.original.img" "$RUNNER_TEMP/MagiskOnEmulator/ramdisk.img"
+cp "$MAGISK_APK" "$RUNNER_TEMP/MagiskOnEmulator/magisk.apk"
+
+"$EMULATOR" -avd "$AVD_NAME" -no-window -no-snapshot -noaudio -no-boot-anim \
+  -gpu swiftshader_indirect -accel auto > "$EMULATOR_LOG" 2>&1 &
+EMULATOR_PID=$!
+timeout 120 "$ADB" wait-for-device
+for _ in $(seq 1 180); do
+  if [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then break; fi
+  sleep 2
+done
+[ "$("$ADB" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || {
+  echo 'Unpatched AVD did not finish booting' >&2; exit 1;
+}
+
+{
+  echo "Creating API ${API_LEVEL} AVD and patching its ramdisk with Magisk ${MAGISK_VERSION}."
+  echo "AVD image: $("$ADB" shell getprop ro.build.fingerprint | tr -d '\r')"
+  echo "Original ramdisk SHA-256: $(cut -d' ' -f1 "$RUNNER_TEMP/ramdisk.original.sha256")"
+} > "$REPORT"
+
+(
+  cd "$RUNNER_TEMP/MagiskOnEmulator"
+  bash ./patch.sh
+) > "$PATCH_LOG" 2>&1 || {
+  cat "$PATCH_LOG" >&2
+  exit 1
+}
+[ -s "$RUNNER_TEMP/MagiskOnEmulator/ramdisk.img" ] || {
+  echo 'Patcher did not produce ramdisk.img' >&2; exit 1;
+}
+
+# Stop the stock image before replacing its ramdisk, then cold boot the patched image.
+"$ADB" emu kill >/dev/null 2>&1 || true
+wait "$EMULATOR_PID" >/dev/null 2>&1 || true
+EMULATOR_PID=''
+cp "$RUNNER_TEMP/MagiskOnEmulator/ramdisk.img" "$RUNNER_TEMP/ramdisk.patched.img"
+cp "$RUNNER_TEMP/ramdisk.patched.img" "$RAMDISK"
+printf 'Patched ramdisk SHA-256: %s\n' "$(sha256sum "$RAMDISK" | cut -d' ' -f1)" >> "$REPORT"
+"$EMULATOR" -avd "$AVD_NAME" -no-window -no-snapshot -noaudio -no-boot-anim \
+  -gpu swiftshader_indirect -accel auto > "$EMULATOR_LOG" 2>&1 &
+EMULATOR_PID=$!
+timeout 120 "$ADB" wait-for-device
+booted=no
+for _ in $(seq 1 180); do
+  if [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then booted=yes; break; fi
+  sleep 2
+done
+[ "$booted" = yes ] || { echo 'Patched AVD did not finish booting' >&2; exit 1; }
+
+MAGISK_PACKAGE_PATH="$("$ADB" shell pm path com.topjohnwu.magisk 2>&1 | tr -d '\r')"
+MAGISK_CLI="$("$ADB" shell magisk -v 2>&1 | tr -d '\r' || true)"
+MAGISK_DAEMON="$("$ADB" shell pidof magiskd 2>&1 | tr -d '\r' || true)"
+SU_PROBE="$(timeout 30 "$ADB" shell su -c id 2>&1 | tr -d '\r' || true)"
+{
+  echo "Post-patch fingerprint: $("$ADB" shell getprop ro.build.fingerprint | tr -d '\r')"
+  echo "Magisk package: $MAGISK_PACKAGE_PATH"
+  echo "Magisk CLI: $MAGISK_CLI"
+  echo "Magisk daemon: $MAGISK_DAEMON"
+  echo "su probe: $SU_PROBE"
+} | tee -a "$REPORT"
+
+if [ -z "$MAGISK_PACKAGE_PATH" ]; then
+  echo 'Magisk Manager package was not installed' >&2
+  exit 1
+fi
+if ! printf '%s\n%s\n' "$MAGISK_CLI" "$SU_PROBE" | grep -Eq '(^|[^0-9])31\.1([^0-9]|$)|uid=0\(root\)'; then
+  echo 'Magisk CLI version or root su was not positively observed; inspect report and emulator logs' >&2
+  exit 1
+fi
+
+echo 'Magisk ramdisk patch and cold boot completed.' >> "$REPORT"

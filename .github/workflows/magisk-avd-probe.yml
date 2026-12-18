@@ -1,0 +1,50 @@
+---
+name: Magisk on AVD experiment
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - arena/4afb6c74-gkui-pack
+    paths:
+      - .github/workflows/magisk-avd-probe.yml
+      - scripts/gha-magisk-avd-probe.sh
+
+permissions:
+  contents: read
+
+jobs:
+  api-26:
+    name: Patch and boot API 26 AVD with Magisk
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install Android SDK image
+        uses: android-actions/setup-android@035682743ab223ec9c6169af09811dff8247e520 # v3
+
+      - name: Install emulator packages
+        run: |
+          sdkmanager "emulator" "platform-tools" "platforms;android-26" \
+            "system-images;android-26;default;x86_64"
+
+      - name: Patch ramdisk, cold boot, and verify Magisk
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/gha-magisk-avd-probe.sh
+
+      - name: Upload Magisk and emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: magisk-avd-api-26-probe
+          path: |
+            ${{ runner.temp }}/magisk-avd-api-26.md
+            ${{ runner.temp }}/magisk-emulator-api-26.log
+            ${{ runner.temp }}/magisk-patch-api-26.log
+            ${{ runner.temp }}/avd-create.log
+            ${{ runner.temp }}/ramdisk.original.img
+            ${{ runner.temp }}/ramdisk.patched.img
+          if-no-files-found: ignore
+          retention-days: 7

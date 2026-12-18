@@ -16,7 +16,8 @@
 #
 # 供其它脚本复用的机器可读输出(本仓库其它脚本一律通过这两个模式读取 apps.yaml,
 # 不允许各自解析 YAML):
-#   bash build.sh --emit-tsv         制表符分隔,仅 enabled 条目
+#   bash build.sh --emit-tsv         制表符分隔,仅 module enabled 条目
+#   bash build.sh --emit-tsv-adb     制表符分隔,仅 adb_install!=false 的条目
 #   bash build.sh --emit-tsv-all     制表符分隔,含 disabled 条目
 #   字段顺序:id name application_id stock_package repo upstream license source_url
 #            release_tag asset_name sha256 signer_sha256 installed_version_code
@@ -106,6 +107,9 @@ FIELDS = [
     "installed_version_code", "install_as", "mode", "confidence", "enabled",
 ]
 # 可选字段(不进入 --emit-tsv 的 17 列契约,只出现在 --dump-apps-json 里):
+#   standalone_ack   C4 窄范围例外:只允许经验证的 gx-bangsong 三款独立包名 variant。
+#                    APK 仍必须在 preflight 中无 sharedUserId;此 ack 不放宽该门禁。
+#   adb_install      缺省 true；false 表示只进入 systemless module,不进入 adb install/uninstall 脚本。
 #   privileged_ack   C3 显式确认制:true 时允许"申请了特权权限"的 APK 以普通系统应用
 #                    (system/app)纳入模块;缺省 / false 一律保持原有排除行为(fail-safe)。
 #   privileged_note  仅与 privileged_ack: true 搭配:写明这些权限拿不到的具体后果
@@ -113,6 +117,8 @@ FIELDS = [
 #   runtime_permissions_only / runtime_permissions_exclude 可选的、互斥的运行时权限过滤器。
 #     最终列表始终以 APK aapt badging 的 uses-permission 与设备权限表为准。
 OPTIONAL_FIELDS = [
+    "standalone_ack",
+    "adb_install",
     "privileged_ack",
     "privileged_note",
     "runtime_permissions_only",
@@ -128,8 +134,14 @@ REQUIRED = [
     "release_tag", "asset_name", "sha256", "signer_sha256", "installed_version_code",
     "install_as", "mode", "confidence", "enabled",
 ]
-# C4:严禁纳入拨号 / 短信 / 联系人类应用(系统共享 UID + platform 签名)
+# C4:仅允许显式登记、经 GHA 实测可独立安装的三个 gx-bangsong standalone APK。
+# 其他匹配类别仍 fail-closed;所有 APK 的 sharedUserId 由 preflight G2 单独拒绝。
 C4_RE = re.compile(r"(dialer|telephony|messaging|contacts)", re.I)
+STANDALONE_ALLOWLIST = {
+    "dialer": ("gx-bangsong/GKUIDialer", "com.gkui.dialer", "com.android.dialer"),
+    "contacts": ("gx-bangsong/GKUIContacts", "com.gkui.contacts", "com.android.contacts"),
+    "sms": ("gx-bangsong/GKUIMessage", "com.gkui.messaging", "com.android.messaging"),
+}
 RE_ID = re.compile(r"^[a-z][a-z0-9_]*$")
 RE_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 RE_PKG = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$")
@@ -383,12 +395,24 @@ def validate(schema_version, entries, strict=False, allow_todo=False):
         for key in entry["_unknown"]:
             errors.append("%s: 出现未知字段 %s(可能是拼写错误)" % (eid, key))
 
-        # --- C4:永久禁止的类别(无论 enabled 与否都不允许出现在清单里) ---
-        for key in FIELDS:
-            val = entry.get(key)
-            if isinstance(val, str) and C4_RE.search(val):
+        # --- C4:类别只允许经验证的三款 standalone APK,并要求显式确认 ---
+        c4_fields = [
+            key for key in FIELDS
+            if isinstance(entry.get(key), str) and C4_RE.search(entry.get(key))
+        ]
+        standalone_ack = entry.get("standalone_ack")
+        if standalone_ack is not None and not isinstance(standalone_ack, bool):
+            errors.append("%s: standalone_ack 只允许 true/false" % eid)
+        if c4_fields or standalone_ack is True:
+            allowed = STANDALONE_ALLOWLIST.get(entry.get("id"))
+            actual = (entry.get("repo"), entry.get("application_id"), entry.get("stock_package"))
+            if standalone_ack is not True:
                 errors.append(
-                    "%s: 字段 %s 命中 C4 禁用类别(拨号/短信/联系人类应用一律不得纳入)" % (eid, key)
+                    "%s: C4 类别必须显式写 standalone_ack: true(仅经验证的独立 variant 可纳入)" % eid
+                )
+            if allowed is None or actual != allowed:
+                errors.append(
+                    "%s: C4 standalone variant 不在窄范围 allowlist 中(id/repo/application_id/stock 不匹配)" % eid
                 )
 
         # --- mode / install_as:任何条目都不许越界 ---
@@ -452,6 +476,8 @@ def validate(schema_version, entries, strict=False, allow_todo=False):
             problems.append("confidence=%r 不是 confirmed" % (entry.get("confidence"),))
         if entry.get("enabled") is not None and not isinstance(entry.get("enabled"), bool):
             errors.append("%s: enabled 必须是 true/false" % eid)
+        if "adb_install" in entry["_present_fields"] and not isinstance(entry.get("adb_install"), bool):
+            errors.append("%s: adb_install 必须是 true/false" % eid)
 
         # --- C3 显式确认制:privileged_ack 只能是 true/false;note 只能伴随 ack: true ---
         ack = entry.get("privileged_ack")
@@ -585,7 +611,7 @@ def emit_report(schema_version, entries, errors, warnings, skipped):
 
 def main():
     if len(sys.argv) < 2:
-        sys.stderr.write("用法: build.sh --check|--dump-apps-json|--list|--emit-tsv\n")
+        sys.stderr.write("用法: build.sh --check|--dump-apps-json|--list|--emit-tsv|--emit-tsv-adb|--emit-tsv-all\n")
         return 2
     path = sys.argv[1]
     flags = sys.argv[2:]
@@ -612,9 +638,11 @@ def main():
     if mode == "--list":
         sys.stdout.write(emit_report(schema_version, entries, [], warnings, skipped) + "\n")
         return 0
-    if mode in ("--emit-tsv", "--emit-tsv-all"):
+    if mode in ("--emit-tsv", "--emit-tsv-adb", "--emit-tsv-all"):
         for entry in entries:
-            if not entry["_enabled"] and mode == "--emit-tsv":
+            if not entry["_enabled"] and mode in ("--emit-tsv", "--emit-tsv-adb"):
+                continue
+            if mode == "--emit-tsv-adb" and entry.get("adb_install") is False:
                 continue
             row = []
             for k in FIELDS:
@@ -974,6 +1002,7 @@ while [ $# -gt 0 ]; do
     --check)          MODE=check ;;
     --dump-apps-json) MODE=dump ;;
     --emit-tsv)       MODE=tsv ;;
+    --emit-tsv-adb)   MODE=tsv-adb ;;
     --emit-tsv-all)   MODE=tsv-all ;;
     --list)           MODE=list ;;
     --no-zip)         NO_ZIP=1 ;;
@@ -989,6 +1018,7 @@ done
 case "$MODE" in
   dump) apps_python --dump-apps-json; exit $? ;;
   tsv) apps_python --emit-tsv; exit $? ;;
+  tsv-adb) apps_python --emit-tsv-adb; exit $? ;;
   tsv-all) apps_python --emit-tsv-all; exit $? ;;
   list) apps_python --list; exit $? ;;
   check) STRICT_FLAG=(); [ "$STRICT" = 1 ] && STRICT_FLAG=(--strict); apps_python --validate "${STRICT_FLAG[@]}"; exit $? ;;
