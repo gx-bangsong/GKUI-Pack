@@ -143,7 +143,20 @@ printf -- '- Rendered APK entries: **%s**\n\n' "$ENTRY_COUNT" >> "$REPORT"
 } >> "$REPORT"
 
 PHASE=locate-magisk-installer-cli
-MAGISK_CLI="$("$ADB" shell su 0 sh -c 'for p in /data/adb/magisk/magisk /data/adb/magisk/magisk64 /data/adb/magisk/magisk32 /sbin/magisk /debug_ramdisk/magisk /data/user/0/com.topjohnwu.magisk/install/magisk /data/user_de/0/com.topjohnwu.magisk/install/magisk; do if [ -x "$p" ]; then echo "$p"; exit 0; fi; done; find /data/adb /data/user/0/com.topjohnwu.magisk /data/user_de/0/com.topjohnwu.magisk /sbin /debug_ramdisk -type f \( -name magisk -o -name magisk64 -o -name magisk32 \) -perm -111 -print -quit 2>/dev/null || true' 2>/dev/null | tr -d '\r')"
+MAGISK_CLI=''
+for candidate in \
+  /data/adb/magisk/magisk /data/adb/magisk/magisk64 /data/adb/magisk/magisk32 \
+  /sbin/magisk /sbin/.magisk/magisk /debug_ramdisk/magisk /debug_ramdisk/.magisk/magisk \
+  /data/user/0/com.topjohnwu.magisk/install/magisk \
+  /data/user_de/0/com.topjohnwu.magisk/install/magisk; do
+  if "$ADB" shell su 0 test -x "$candidate" >/dev/null 2>&1; then
+    MAGISK_CLI="$candidate"
+    break
+  fi
+done
+if [ -z "$MAGISK_CLI" ]; then
+  MAGISK_CLI="$("$ADB" shell su 0 sh -c 'command -v magisk || true' 2>/dev/null | tr -d '\r')"
+fi
 [ -n "$MAGISK_CLI" ] || fail 'could not locate an executable Magisk CLI (searched Magisk data, ramdisk, and app-private directories)'
 "$ADB" shell su 0 test -x "$MAGISK_CLI" >/dev/null 2>&1 \
   || fail "Magisk module installer CLI is not executable: $MAGISK_CLI"
