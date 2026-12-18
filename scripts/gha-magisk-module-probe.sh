@@ -232,6 +232,7 @@ for _ in $(seq 1 120); do
   sleep 1
 done
 [ "$booted" = yes ] || fail 'AVD did not finish startup after official Magisk runtime setup'
+echo '[module probe] initial official Magisk runtime setup completed'
 ROOT_PROBE="$(timeout 30 "$ADB" shell id 2>&1 | tr -d '\r' || true)"
 printf '%s' "$ROOT_PROBE" | grep -q 'uid=0(root)' \
   || fail "Magisk root check failed after official AVD setup: $ROOT_PROBE"
@@ -276,6 +277,7 @@ else
     || fail "Magisk CLI at $MAGISK_CLI did not run: $MAGISK_CLI_VERSION"
   printf -- '- Magisk CLI version: `%s`\n' "$MAGISK_CLI_VERSION" >> "$REPORT"
 fi
+echo '[module probe] Magisk installer CLI is ready'
 
 PHASE=push-and-install-module
 echo "[module probe] install method=$MAGISK_INSTALL_METHOD cli=${MAGISK_CLI:-unavailable}"
@@ -340,6 +342,7 @@ for _ in $(seq 1 180); do
   sleep 2
 done
 [ "$booted" = yes ] || fail 'module-enabled API 26 AVD did not reach sys.boot_completed'
+echo '[module probe] device reboot completed'
 
 # The ramdisk patch provides root, but this API 26 AVD does not automatically
 # execute Magisk's full module boot lifecycle on the reboot above. Replay the
@@ -351,6 +354,7 @@ if ! timeout 180 "$ADB" shell sh /data/local/tmp/avd_setup.sh >> "$MAGISK_SETUP_
   tail -n 120 "$MAGISK_SETUP_LOG" >&2 || true
   fail 'official Magisk AVD setup failed while activating the module after reboot'
 fi
+echo '[module probe] official Magisk startup sequence returned'
 framework_ready=no
 for _ in $(seq 1 90); do
   ZYGOTE_STATE="$("$ADB" shell getprop init.svc.zygote 2>/dev/null | tr -d '\r')"
@@ -364,6 +368,7 @@ done
 [ "$framework_ready" = yes ] \
   || fail "Android framework was not ready after official Magisk AVD startup (zygote=$ZYGOTE_STATE settings=$SETTINGS_PATH)"
 printf -- '- Device rebooted; official Magisk AVD startup sequence processed pending module updates and PackageManager is responsive.\\n' >> "$REPORT"
+echo '[module probe] Android framework is responsive after Magisk startup'
 
 PHASE=verify-post-reboot-magisk-root
 ensure_adb_root || fail "adbd root unavailable after module reboot: $(cat "$ADB_ROOT_LOG" 2>/dev/null)"
@@ -373,6 +378,7 @@ printf '%s' "$ROOT_PROBE" | grep -q 'uid=0(root)' \
   || fail "Magisk root was not available after module reboot: $ROOT_PROBE"
 
 PHASE=verify-module-active
+echo '[module probe] checking activated module directory'
 ACTIVE_DIR="/data/adb/modules/$MODULE_ID"
 ACTIVE_STATE="$(device_root sh -c "test -f $ACTIVE_DIR/module.prop && test ! -f $ACTIVE_DIR/disable && echo active || echo inactive" \
   | tr -d '\r')"
