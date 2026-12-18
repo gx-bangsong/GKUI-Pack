@@ -278,7 +278,10 @@ else
 fi
 
 PHASE=push-and-install-module
+echo "[module probe] install method=$MAGISK_INSTALL_METHOD cli=${MAGISK_CLI:-unavailable}"
+echo '[module probe] pushing module ZIP'
 "$ADB" push "$MODULE_ZIP" "$DEVICE_ZIP" >/dev/null
+echo '[module probe] invoking Magisk installer'
 if [ "$MAGISK_INSTALL_METHOD" = magisk-cli ]; then
   if ! timeout 300 "$ADB" shell "$MAGISK_CLI" --install-module "$DEVICE_ZIP" > "$INSTALL_LOG" 2>&1; then
     tail -n 120 "$INSTALL_LOG" >&2 || true
@@ -298,6 +301,7 @@ else
   fi
   "$ADB" shell rm -f "$DEVICE_UPDATE_BINARY" >/dev/null 2>&1 || true
 fi
+echo '[module probe] Magisk installer exited successfully'
 
 PHASE=confirm-module-staged
 INSTALL_TARGET="$(device_root sh -c "test -f /data/adb/modules_update/$MODULE_ID/module.prop && echo modules_update || test -f /data/adb/modules/$MODULE_ID/module.prop && echo modules || true" \
