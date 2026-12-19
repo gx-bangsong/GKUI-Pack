@@ -169,6 +169,14 @@ PHASE=verify-magisk
 annotate notice "Magisk AVD" "Patched AVD reached sys.boot_completed"
 
 MAGISK_PACKAGE_PATH="$("$ADB" shell pm path com.topjohnwu.magisk 2>&1 | tr -d '\r' || true)"
+if [ -z "$MAGISK_PACKAGE_PATH" ]; then
+  MAGISK_INSTALL_LOG="$("$ADB" install -r "$MAGISK_APK" 2>&1)" || {
+    annotate error "Magisk APK install" "API $API_LEVEL install failed: $MAGISK_INSTALL_LOG"
+    exit 1
+  }
+  printf 'Magisk APK fallback install: %s\\n' "$MAGISK_INSTALL_LOG" | tee -a "$REPORT"
+  MAGISK_PACKAGE_PATH="$("$ADB" shell pm path com.topjohnwu.magisk 2>&1 | tr -d '\r' || true)"
+fi
 MAGISK_CLI="$(timeout 15 "$ADB" shell su 0 sh -c '/data/user_de/0/com.topjohnwu.magisk/install/magisk -v' 2>&1 | tr -d '\r' || true)"
 MAGISK_DAEMON="$("$ADB" shell pidof magiskd 2>&1 | tr -d '\r' || true)"
 SU_PROBE="$(timeout 30 "$ADB" shell su 0 id 2>&1 | tr -d '\r' || true)"
