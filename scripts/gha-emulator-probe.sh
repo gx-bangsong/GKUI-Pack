@@ -5,7 +5,7 @@ set -euo pipefail
 
 API_LEVEL="${1:?usage: gha-emulator-probe.sh <API-level>}"
 case "$API_LEVEL" in
-  26|36) ;;
+  31|36) ;;
   *) printf 'Unsupported probe API level: %s\n' "$API_LEVEL" >&2; exit 2 ;;
 esac
 
@@ -130,10 +130,22 @@ while IFS='|' read -r app repo tag asset sha expected stock <&3; do
     exit 1
   fi
   apk="$APK_DIR/$asset"
-  printf '%s  %s\n' "$sha" "$apk" | sha256sum --check
-  badging="$("$AAPT" dump badging "$apk")"
-  xmltree="$("$AAPT" dump xmltree "$apk" AndroidManifest.xml)"
-  certs="$("$APKSIGNER" verify --print-certs "$apk")"
+  if ! printf '%s  %s\n' "$sha" "$apk" | sha256sum --check >"$RUNNER_TEMP/hash-$app.log" 2>&1; then
+    safe_annotation error "APK asset digest" "API $API_LEVEL app=$app expectedSHA256=$sha result=$(cat "$RUNNER_TEMP/hash-$app.log")"
+    exit 1
+  fi
+  badging="$("$AAPT" dump badging "$apk")" || {
+    safe_annotation error "APK metadata" "API $API_LEVEL app=$app aapt dump badging failed"
+    exit 1
+  }
+  xmltree="$("$AAPT" dump xmltree "$apk" AndroidManifest.xml)" || {
+    safe_annotation error "APK manifest" "API $API_LEVEL app=$app aapt dump xmltree failed"
+    exit 1
+  }
+  certs="$("$APKSIGNER" verify --print-certs "$apk")" || {
+    safe_annotation error "APK signature" "API $API_LEVEL app=$app apksigner verification failed"
+    exit 1
+  }
   metadata="$(python3 - "$badging" "$certs" <<'PY'
 import re, sys
 badging, certs = sys.argv[1:]
@@ -196,10 +208,15 @@ PY
     install_result="SKIP_MIN_SDK_$min_sdk"
   else
     install_log="$("$ADB" install -r "$apk" 2>&1)" || {
+      safe_annotation error "APK install failed" "API $API_LEVEL app=$app package=$package minSDK=$min_sdk installResult=$install_log"
       printf '%s\n' "$install_log" >&2
       exit 1
     }
-    "$ADB" shell pm path "$package" | tr -d '\r' | grep -Fq 'package:/data/app/'
+    package_path="$("$ADB" shell pm path "$package" 2>&1 | tr -d '\r')"
+    printf '%s\n' "$package_path" | grep -Fq 'package:/data/app/' || {
+      safe_annotation error "APK install path" "API $API_LEVEL app=$app package=$package pmPath=$package_path"
+      exit 1
+    }
   fi
   printf '| %s | %s | `%s` | %s (`%s`) | %s / %s | `%s` | %s (stock %s) |\n' \
     "$app" "$tag" "$package" "$version_code" "$version_name" \

@@ -2,7 +2,7 @@
 
 把 [gx-bangsong](https://github.com/gx-bangsong) 的 GKUI 应用打包为 Magisk 模块。仓库只保存构建脚本和清单；APK 在构建时从各项目的 GitHub Releases 下载。
 
-目前模块包含 8 个应用：日历、图库、计算器、时钟、录音机、拨号器、联系人和短信。`scripts/install_all.sh` 的 ADB 安装清单仍只有前 5 个；后三个仅通过 Magisk 模块安装。
+目前模块包含 8 个应用：日历、图库、计算器、时钟、录音机、拨号器、联系人和短信。`scripts/install_all.sh` 的 ADB 安装清单仍只有前 5 个；后三个仅通过 Magisk 模块安装。现用 standalone APK 的整套最低 SDK 为 31（Android 12）；单个应用的 minSdk 见 `apps.yaml` 注释。
 
 ## 构建模块
 
@@ -27,7 +27,7 @@ bash tests/test_build.sh
 
 安装时按音量下可保留 ROM 自带应用；不按则模块会在开机后停用对应的 stock 应用。此操作可逆，卸载模块后会安排恢复本模块停用的应用。
 
-刷入前，若 GKUI 同包名应用已装在 `/data`，请先自行卸载；安装程序检测到这种情况会中止，不会替你卸载。模块不会覆盖 stock APK，也不会改写系统分区中的文件。
+刷入前，若 standalone GKUI 同包名应用已装在 `/data`，请先自行卸载；安装程序检测到这种情况会中止，不会替你卸载。五款原有应用切换为 standalone 后包名已改变，不是原位升级，旧版应用数据和设置不会自动迁移。请先备份，并在目标设备检查旧包状态。模块不会覆盖 stock APK，也不会改写系统分区中的文件。
 
 拨号器以普通 `/system/app` 应用安装。它请求的部分特权权限不会因此获授，依赖这些权限的功能可能不可用；联系人和短信还需要在系统设置中选择默认应用。
 
@@ -45,9 +45,7 @@ bash scripts/uninstall_all.sh --dry-run
 
 ## 关于模拟器测试
 
-Magisk 可以运行在 Android Emulator 上，但不是用 `adb install Magisk.apk` 就能完成：要修补 AVD 的 ramdisk/boot 镜像，再冷启动模拟器。API 26 的 GHA 实验已用 Magisk v31.1 修补并启动 AVD，`su 0 id` 返回 root。它只验证了模拟器里的 Magisk，不代表 GKUI 模块已刷入；API 36、真实设备也未验证。详情见 [实验记录](docs/TELEPHONY-MAGISK-ANALYSIS.md)。
-
-这三款 APK 在 API 26 和 36 模拟器上通过了与 stock 包并存安装测试。该结果不代表拨号、短信或联系人功能已完整测试，也不代表真实设备上的行为。
+Magisk 可以运行在 Android Emulator 上，但不是用 `adb install Magisk.apk` 就能完成：要修补 AVD 的 ramdisk/boot 镜像，再冷启动模拟器。API 26 的早期 GHA 实验已用 Magisk v31.1 修补并验证 root；当前最新应用组合的完整模块验收最低改为 API 31，因为 Recorder standalone 的 `minSdk=31`。独立 APK 在 API 31/36 上的包名、签名和安装探测，与 Magisk 模块刷入测试是不同验证范围。模拟器结果不代表真实设备兼容或通话/短信功能正常。详情见 [实验记录](docs/TELEPHONY-MAGISK-ANALYSIS.md)。
 
 ## 相关说明
 

@@ -3,7 +3,7 @@
 > 面向以 agent 模式或人工方式修改本仓库的所有人。
 > **本文件的规则优先于任何"看起来更合理"的直觉。**
 >
-> 验证包括既有 AndVM 配置、GHA Android emulator API 26 / 36 上三款 standalone APK 的 metadata/并存安装，以及 API 26 AVD 上 Magisk v31.1 ramdisk patch、冷启动与 `su 0 id` root 测试。未验证 GKUI 模块在 Magisk 中刷入、通讯应用完整功能、真实设备、A/B、OTA、真实设备 grants / AppOps 或数据迁移。KernelSU/APatch 不在支持范围。
+> 验证包括既有 AndVM 配置、GHA Android emulator API 31 / 36 上八款 standalone APK 的 metadata/并存安装，以及 API 31 AVD 上 Magisk v31.1 模块刷入、重启与 PackageManager 检查。API 26 Magisk root-only 实验是历史基线，不代表当前八款应用的兼容范围。未验证通讯应用完整功能、真实设备、A/B、OTA、真实设备 grants / AppOps 或数据迁移。KernelSU/APatch 不在支持范围。
 
 ## 0. 这个仓库是什么
 
@@ -22,9 +22,9 @@
 
 已确立的反例,必须记住:
 
-> `GKUICalendar` fork 自 `LineageOS/android_packages_apps_Etar`,
-> 但其 applicationId 是 **`ws.xsoh.etar.debug`**,而不是 `org.lineageos.etar.debug`。
-> 规律不成立。
+> `GKUICalendar` 的**旧 legacy APK**曾使用 `ws.xsoh.etar.debug`,而不是
+> `org.lineageos.etar.debug`。当前最新 standalone APK 的包名是
+> `io.github.gxbangsong.gkuicalendar`；这也说明包名不能从仓库名或上游推断。
 
 因此:
 
@@ -32,10 +32,11 @@
   (不得编造 sha256、版本号、包名、路径、仓库名、commit)。
 - 任何 `TODO` 或 `confidence: unverified` 都会让 `build.sh` **`exit 1`**。
   这是**有意设计**,不是 bug;不要"顺手填上"以让构建通过。
-- 录音机(GKUIRecorder)条目的 `application_id = org.lineageos.recorder.dev` 与
-  `installed_version_code` 的范围必须按 `apps.yaml` 注释说明；本轮文档只将设备侧观察表述为
-  AndVM 虚拟机配置，不可据此宣称真实设备已验证。签名摘要应来自 CI 对实际 APK 的
-  `apksigner` 采集，Release 字段来自 GitHub Releases API；不能从包名后缀规律推断。
+- 当前 Recorder standalone 条目的 `application_id = io.github.gxbangsong.gkuirecorder`；
+  旧 legacy 包 `org.lineageos.recorder.dev` 不可当作新包名。`installed_version_code: none`
+  指干净 API 31/36 AVD 上未安装同包应用，不代表真实设备 `/data` 中不存在旧包或用户数据。
+  签名摘要应来自 CI 对实际 APK 的 `apksigner` 采集，Release 字段来自 GitHub Releases API；
+  不能从包名后缀规律推断。
 
 ## 2. 硬约束(违反任一 = 失败)
 
@@ -44,7 +45,7 @@
 | C1 | 禁止推断 applicationId;未知值 `TODO` + 构建失败 | `build.sh` 字段校验 |
 | C2 | `mode` 恒为 `coexist`,禁止 `replace`、Magisk `REPLACE`、`.replace`，不改写 stock APK/分区。只对映射中路径不同且当前启用的 user 0 stock 执行 `pm disable-user`；同路径 `MERGED`、空路径 `ABSENT` 均 rc 0 跳过；GKUI disabled 与旧 tracked merged 状态先 `SELF-HEAL`。读取完整 `pm list packages -e/-d` 并匹配完整 `package:<name>` 行，禁止变量包名过滤。`keep-stock`、成功记录和卸载恢复保持可逆。Runtime grants 默认开启；`$MODDIR/no-auto-grant` 存在时完全跳过。不得 `pm uninstall`、不得写 `/data/data`。 | `build.sh`、`module/customize.sh`、`module/service.sh`、`module/uninstall.sh` |
 | C3 | 普通版落在 `/system/app/<Name>/`。仅 Recorder 提供特权变体；privileged 权限申请仍走 `privileged_ack` 显式确认。`build.sh` 从 `module/` 源码生成两种脚本，只替换 Recorder 落点与生成的 `privapp-permissions` XML，并验证变体脚本差异行仅含 `priv-app` / `privapp-permissions`。为满足 `.github/workflows/ci.yml`，`module/` 下任何文件不得出现字面 `priv-app`；`module-priv/` 仅保留 module.prop 模板。普通版 `/system/app` 不因此获得特权权限。 | `preflight-apk.sh`、`build.sh`、`module/customize.sh` |
-| C4 | 仅允许三个经过 GHA emulator 验证的 gx-bangsong standalone APK：`com.gkui.dialer`、`com.gkui.contacts`、`com.gkui.messaging`，均须 `standalone_ack: true` 且 `aapt xmltree` 无 `sharedUserId`；其他拨号/短信/联系人类条目仍拒绝。三款新条目 `adb_install: false`，只进 Magisk/systemless module，不进 ADB 默认安装清单。 | `apps.yaml` allowlist + preflight G2 + CI 检查 |
+| C4 | 通讯类别仅允许三个经过 GHA emulator 验证的 gx-bangsong standalone APK：`com.gkui.dialer`、`com.gkui.contacts`、`com.gkui.messaging`，均须 `standalone_ack: true` 且 `aapt xmltree` 无 `sharedUserId`；其他拨号/短信/联系人类条目仍拒绝。三款通讯应用 `adb_install: false`，只进 Magisk/systemless module，不进 ADB 默认安装清单。其他五款既有应用也已改用经验证的 standalone Release，但不属于通讯类 allowlist。 | `apps.yaml` allowlist + preflight G2 + CI 检查 |
 | C5 | 仓库不得提交任何 `.apk` | `.gitignore`、`tests/test_build.sh` |
 | C6 | 记录 APK 签名证书 SHA-256;证书与 `apps.yaml` 不一致时 CI fail 并提示卸载重装会丢数据 | `preflight-apk.sh`、`release.yml` |
 | C7 | 不确定的值写 `TODO` 并让构建失败 | `build.sh` |
@@ -99,7 +100,7 @@ Prerequisite grants 必须排在 dependent 前。Service 使用 `pm grant` 或
 `device/framework-permissions.txt` 只在头部补充提供的 AndVM 元数据，`--- [5]` 后权限正文必须
 逐字节不变。
 
-本轮既有应用验证范围：AndVM 虚拟机环境（Pixel 5 / OnePlus7TPro 配置）。新增 standalone APK 另经 GHA emulator API 26 / 36 做 metadata 与并存安装测试。Magisk 安装、真实设备、A/B、OTA、真实设备 `pm grant` / AppOps、`/product/app/DeskClock` 卸载恢复、闹钟数据继承均未验证；KernelSU/APatch 不在支持范围。
+既有 AndVM 观察仅代表虚拟机环境（Pixel 5 / OnePlus7TPro 配置）。当前八款 standalone APK 的 metadata 与并存安装由 GHA emulator API 31 / 36 验证；Magisk 完整模块安装在 API 31 AVD 验证。真实设备、A/B、OTA、真实设备 `pm grant` / AppOps、`/product/app/DeskClock` 卸载恢复、闹钟数据继承均未验证；KernelSU/APatch 不在支持范围。
 
 ## 3. 目录地图
 
@@ -215,12 +216,12 @@ apps.yaml**,不要在别处再写一个 YAML 解析器(那会变成两套事实�
 
 `apps.yaml` 中已经填好的值**只能**来自可复核的来源,并且必须在 PR / 提交信息里说明出处:
 
-* 包名 / `stock_package`:既有应用由 AndVM 虚拟机配置或 `probe-device.sh` 输出支持；三款 standalone app 由 GHA Android emulator API 26 / 36 上 aapt 与 `pm` 实测支持；未确认值必须为 TODO;
+* 包名 / `stock_package`:既有应用由 AndVM 虚拟机配置或 `probe-device.sh` 输出支持；八款 standalone APK 由 GHA Android emulator API 31 / 36 上 aapt 与 `pm` 实测支持；未确认值必须为 TODO;
 * `release_tag` / `asset_name` / `sha256`:对应仓库的 Release 元数据
   (`gh api repos/<owner>/<repo>/releases`;`sha256` 取自 asset 的 `digest` 字段);
 * `source_url`(GPL 必需):Release tag 经 API 解析出的 commit 链接;
 * `signer_sha256`:实际 APK 的 `apksigner` 输出；`installed_version_code`:明确采集的目标环境数据。
-  不手写、不猜测；设备行为结论必须分别注明 AndVM 或 GHA emulator API 26 / 36 的范围，不能据此声称真实设备验证。
+  不手写、不猜测；设备行为结论必须分别注明 AndVM 或 GHA emulator API 31 / 36 的范围，不能据此声称真实设备验证。
 
 ## 8. 发布 / PR 与提交前自检
 

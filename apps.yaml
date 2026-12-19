@@ -10,7 +10,7 @@
 # 字段说明:
 #   id                     本工程内部标识(小写字母/数字/下划线)
 #   name                   模块内目录名,产物路径 system/app/<name>/<name>.apk
-#   application_id         【设备实测】GKUI 应用真实包名(带 .debug/.dev 后缀)
+#   application_id         【APK 实测】standalone APK 的真实包名;不可从仓库名推断
 #   stock_package          【设备实测】ROM 自带应用包名(coexist 的参照物,不替换);
 #                          若确认没有对应 stock 包,显式填写空值或 '-'
 #   repo                   APK 来源仓库,格式 owner/name(GitHub Releases)
@@ -38,41 +38,16 @@
 #   enabled                是否纳入构建
 #
 # sha256 语义说明:
-#   本字段是「CI 从 GitHub Releases 下载的那个资产文件」的 sha256,**不是**解压后
-#   APK 的 sha256(个别仓库的资产是 zip 包装,见 calculator)。
-#   本文件已填写的 sha256 取自 GitHub Releases API 的 asset digest 字段
-#   (由 GitHub 服务端计算),核查时间 2026-10-08;CI 每次构建都会重新下载同一
-#   资产并逐字节复算比对,不一致即 fail。解压后 APK 的实际 sha256 由
-#   dist/build-manifest.txt 记录;APK 的身份由 preflight 的
-#   包名 + versionCode + 签名证书三重门禁约束。
+#   本字段是所选 GitHub Release standalone APK 资产文件的 SHA-256,直接取自 GitHub
+#   Releases API 的 asset digest;CI 构建时会重新下载并逐字节校验。
+#   APK 包名、versionCode、SDK 范围、签名证书来自 GHA Android emulator probe
+#   对实际 Release APK 执行 aapt / apksigner 的结果(2026-12-19)。
+#   standalone 资产与旧 legacy/debug 包的 application_id 不同;不应按同包覆盖或
+#   假定旧应用数据自动迁移。新 standalone package 在干净 AVD 上原先不存在。
 #
-# signer_sha256 来源(可复核):
-#   2026-10-08 的 CI Release 运行(v0.0.1 预演)在真实 APK 上跑门禁,由
-#   apksigner verify --print-certs 实测得出,见该次运行的 PREFLIGHT-REPORT.md(G4)。
-#   同一次报告还证实:3 个非 zip 资产的“解压后 APK sha256”与上面 sha256 字段
-#   完全一致(calendar/gallery/clock),calculator 的资产是 zip 包装,其内层 APK 的
-#   sha256 记录在 dist/build-manifest.txt。
-#   ⚠️ 这些证书是 debug 构建的锚点:若设备上已安装版本的签名与之不同,
-#      覆盖安装会 INSTALL_FAILED_UPDATE_INCOMPATIBLE,必须卸载重装(数据会丢)。
-#
-# installed_version_code 来源(可复核):
-#   2026-10-08 用户在真机上用 adb(PowerShell 版采集命令,等价 probe-device.sh 的
-#   dumpsys 那一步)实测:
-#     ws.xsoh.etar.debug          = 51
-#     org.lineageos.glimpse.dev   = 1
-#     com.android.calculator2.dev = 1
-#     com.android.deskclock.dev   = 0
-#   记录经过(如实留痕):
-#     * 第一次采集时 clock 报"未取到"(adb 侧偶发),一度被记为 none;
-#       复查后确认它**确实已安装**,versionCode = 0 → 以复查结果为准。
-#     * 0 这个值与"该 APK 未声明 versionCode"完全吻合:Android 平台对未声明
-#       versionCode 的包按 0 处理,安装后记录的正是 0(同一款 APK 的另一种独立印证)。
-#   结论:四个应用都装在设备上(与工程最初的事实基线一致)。
-#
-# 仍为 TODO 的字段(必须实测,严禁推断):
-#   录音机(recorder)升级至 beta3 后的 signer_sha256:沙箱无法下载
-#   release-assets.githubusercontent.com 上的资产运行 apksigner,故按 C7 填 TODO,
-#   待 CI --collect-only 实测核对(预期值 10fd149d021f5fc263f6e6dcb580a3e7e60822d48b1c0f63751e8945b5a60c25)后回填。
+# installed_version_code:
+#   当前 standalone package 在 API 31 / 36 干净 AVD 上均不存在,记录为 none。
+#   不代表用户真机 /data 中没有旧版应用;安装器 C8 会按新 standalone package 检查冲突。
 #
 # C4:仅可加入 GHA emulator 验证过的 gx-bangsong standalone variant。
 #   APK 必须无 sharedUserId、包名独立于 stock、签名/资产摘要来自实测；
@@ -82,167 +57,119 @@ schema_version: 1
 
 apps:
   # ---------------------------------------------------------------------------
-  # 日历(GKUICalendar,上游 Etar,继承 GPL-3.0)
+  # 日历:最新 standalone Release v20261217.7742
+  # GHA API 31/36 读取 APK: package/version/minSdk/targetSdk/signer;并存安装验证通过。
+  # 原 package ws.xsoh.etar.debug 已改为独立 package;clean AVD 中新 package 未安装。
   # ---------------------------------------------------------------------------
   - id: calendar
     name: GKUICalendar
-    application_id: ws.xsoh.etar.debug
+    application_id: io.github.gxbangsong.gkuicalendar
     stock_package: org.lineageos.etar
     repo: gx-bangsong/GKUICalendar
     upstream: LineageOS/android_packages_apps_Etar
     license: GPL-3.0
-    # GPL 强制:对应源码链接(该 Release tag 经 GitHub API 解析出的提交)
-    source_url: https://github.com/gx-bangsong/GKUICalendar/commit/edf951d41909d274474bfde6700bae591608f924
-    release_tag: "1.0"
-    asset_name: GKUICalendar-1.0.apk
-    sha256: 13be77cad54742054bc5acb0d489efb4d98e047f414e277568a87dfbdfe8046f
-    # TODO(需真机/真 APK):apksigner verify --print-certs 的输出
-    signer_sha256: 815d90d0fea961417a55b860047fd25f77d5a5908bd62371158ff60198414d43
-    # TODO(需真机):dumpsys package ws.xsoh.etar.debug | grep versionCode
-    installed_version_code: 51
+    source_url: https://github.com/gx-bangsong/GKUICalendar/commit/3e04632202ef504fbe93143d53aa227dc81a9226
+    release_tag: "v20261217.7742"
+    asset_name: GKUICalendar-standalone-20261217.7742.apk
+    sha256: efbbb5c7914fa98e07398de51d8fc1c08d1ab5e41b4e96351ba8e9da995d5d7f
+    signer_sha256: 2eaa964c9eae1ee70e131a6ca5f8f06d7c1c152a037cac33d01f585c758f214a
+    installed_version_code: none
     install_as: system_app
     mode: coexist
     confidence: confirmed
     enabled: true
 
   # ---------------------------------------------------------------------------
-  # 图库(GKUIPhotos,上游 Glimpse,Apache-2.0)
-  # 注意:该仓库当前**只有 prerelease**(beta1 / beta2),没有正式版。
-  #       此处按"最新 Release"取 beta2,并优先选用原始 APK 资产(而非 zip 包装)。
+  # 图库:最新 standalone Release v20261210.709
+  # GHA API 31/36 读取 APK: package/version/minSdk/targetSdk/signer;API 36 并存安装通过。
+  # minSdk=30;原 package org.lineageos.glimpse.dev 已更换为独立 package。
   # ---------------------------------------------------------------------------
   - id: gallery
     name: GKUIPhotos
-    application_id: org.lineageos.glimpse.dev
+    application_id: io.github.gxbangsong.gkuiphotos
     stock_package: org.lineageos.glimpse
     repo: gx-bangsong/GKUIPhotos
     upstream: LineageOS/android_packages_apps_Glimpse
     license: Apache-2.0
-    source_url: https://github.com/gx-bangsong/GKUIPhotos/commit/5158d5813c4b152ac70ee92fc823736e65da9e30
-    release_tag: "beta2"
-    asset_name: app-debug.apk
-    sha256: b5e039fb867c76d1ca17935b51186564ebcb409c50a90c2ee20a231c08e172f7
-    signer_sha256: d71e84a89336ed5bce5c934665c81b9627681417e48febcc56a3171936de9cbe
-    installed_version_code: 1
+    source_url: https://github.com/gx-bangsong/GKUIPhotos/commit/0cd7100672031f08812c93625576b4c9aa1b7a73
+    release_tag: "v20261210.709"
+    asset_name: Glimpse-standalone-20261210.709.apk
+    sha256: 3953d81bbde47452597fc79742e0e67fb012204ef094b7a65eb5731c5efbcd84
+    signer_sha256: 2eaa964c9eae1ee70e131a6ca5f8f06d7c1c152a037cac33d01f585c758f214a
+    installed_version_code: none
     install_as: system_app
     mode: coexist
     confidence: confirmed
     enabled: true
 
   # ---------------------------------------------------------------------------
-  # 计算器(GKUICalculator,上游 ExactCalculator,Apache-2.0)
-  # 注意:该仓库的 Release 资产是 **zip 包装**(ExactCalculator-debug.apk.zip),
-  #       构建时会先解压再取其中唯一的 APK;若压缩包内 APK 不唯一则直接 fail。
+  # 计算器:最新 standalone Release v20261215.2426
+  # GHA API 31/36 读取 APK: package/version/minSdk/targetSdk/signer;API 36 并存安装通过。
+  # minSdk=30;原 package com.android.calculator2.dev 已更换为独立 package。
   # ---------------------------------------------------------------------------
   - id: calculator
     name: GKUICalculator
-    application_id: com.android.calculator2.dev
+    application_id: io.github.gxbangsong.gkuicalculator
     stock_package: com.android.calculator2
     repo: gx-bangsong/GKUICalculator
     upstream: LineageOS/android_packages_apps_ExactCalculator
     license: Apache-2.0
-    source_url: https://github.com/gx-bangsong/GKUICalculator/commit/3819af269e0a866fc61046787a0f09f44753cfb0
-    release_tag: "v1.0.1"
-    asset_name: ExactCalculator-debug.apk.zip
-    sha256: dfae8f8731797a7ffe09377a8c0141579077fb389d37f730d052cc4b2e400fc0
-    signer_sha256: 2f64e05981843ccf69fe7b578db80e5098d1c9424cc66d64d1ebbdcb3da5e122
-    installed_version_code: 1
+    source_url: https://github.com/gx-bangsong/GKUICalculator/commit/974c5f11541db1f89b6f0923049d94fb96841e45
+    release_tag: "v20261215.2426"
+    asset_name: ExactCalculator-standalone-20261215.2426.apk
+    sha256: 4aa19bbdb72129aa9b6f2e94e7fe576b456772290e800b1dd3ed72438db313f2
+    signer_sha256: 2eaa964c9eae1ee70e131a6ca5f8f06d7c1c152a037cac33d01f585c758f214a
+    installed_version_code: none
     install_as: system_app
     mode: coexist
     confidence: confirmed
     enabled: true
 
   # ---------------------------------------------------------------------------
-  # 时钟(GKUIClock,上游 DeskClock,Apache-2.0)
-  # 注意:来源仓库名沿用事实基线(gx-bangsong/android_packages_apps_DeskClock),
-  #       不因"看起来更像 ROM 源码仓库"而替换成同账号下的其它仓库。
+  # 时钟:最新 standalone Release v20261209.11533
+  # GHA API 31/36 读取 APK: package/version/minSdk/targetSdk/signer;API 36 并存安装通过。
+  # minSdk=27;原 package com.android.deskclock.dev 已更换为独立 package。
   # ---------------------------------------------------------------------------
   - id: clock
     name: GKUIClock
-    application_id: com.android.deskclock.dev
+    application_id: io.github.gxbangsong.gkuiclock
     stock_package: com.android.deskclock
     repo: gx-bangsong/android_packages_apps_DeskClock
     upstream: LineageOS/android_packages_apps_DeskClock
     license: Apache-2.0
-    source_url: https://github.com/gx-bangsong/android_packages_apps_DeskClock/commit/e7fd65ec8f5fb1496ee7ac85e70327f97689380c
-    release_tag: "v1.0.1"
-    asset_name: DeskClock-debug.apk
-    sha256: 206d5e9cc348622036ed6cdbfe78d8db3bae9080bfa5836de2d2af8cca34f0fa
-    signer_sha256: 54976292ebc2e05fe703fa32910cab984a9d142e0ffcd0c553675945b9996a9d
-    installed_version_code: 0
+    source_url: https://github.com/gx-bangsong/android_packages_apps_DeskClock/commit/5034d8bd25002ab716d4da4e2fccac48d4214b4d
+    release_tag: "v20261209.11533"
+    asset_name: DeskClock-standalone-20261209.11533.apk
+    sha256: d229c68b082b016502a3f0a1eea568db8b10a953b2451ecc3051b29081a0f049
+    signer_sha256: 2eaa964c9eae1ee70e131a6ca5f8f06d7c1c152a037cac33d01f585c758f214a
+    installed_version_code: none
     install_as: system_app
     mode: coexist
     confidence: confirmed
     enabled: true
 
   # ---------------------------------------------------------------------------
-  # 录音机(GKUIRecorder,上游 Recorder,Apache-2.0)—— 以**普通系统应用**纳入(C3 显式确认制)
-  #   upstream / license 已核实(2026-10-08,GitHub API + 仓库内元数据):
-  #     * API 的 parent 与 source 字段均为 LineageOS/android_packages_apps_Recorder;
-  #     * fork 仓库内 REUSE.toml 自述 SPDX-PackageDownloadLocation 指向同一上游,
-  #       并声明 SPDX-License-Identifier = "Apache-2.0"
-  #       (LICENSES/Apache-2.0.txt 存在)。GitHub API 的 license 字段为
-  #       "无法识别",故以仓库内 REUSE 元数据为准。
-  #   application_id / installed_version_code 为**设备实测**(2026-10-08,用户真机):
-  #     采集走 README「🪟 Windows」那段 PowerShell —— 先用 pm list packages -3 判该包名
-  #     是否存在,存在才继续 dumpsys package 取 versionCode,输出行为
-  #         org.lineageos.recorder.dev   installed_version_code = 1
-  #     即"设备上确实存在该包名,且 versionCode=1"。
-  #     * 源码 app/build.gradle.kts 里 applicationId = org.lineageos.recorder 且 debug
-  #       构建带 applicationIdSuffix = ".dev",与实测恰好一致 —— 但填写依据是上面的实测
-  #       输出,**不是**源码意图(C1;反例:GKUICalendar 的包名连基名都不同)。
-  #       规律只是巧合,不是证据。
-  #     * 下游防护:APK 下载后 preflight 会把 badging 里的真实包名与本字段逐字符比对,
-  #       不一致即 CI 失败 —— 错值不可能带着出包。
-  #     * 用户补充的人工可读版本 1.1 是 versionName(versionCode 只能是整数),
-  #       本清单只登记 versionCode。
-  #   以下 beta3 Release 元数据为历史记录(2026-10-12 经 GitHub Releases API 核实):
-  #     * release_tag  = .tag_name             → beta3(prerelease,published_at 2026-10-09T06:21:19Z)
-  #     * asset_name   = .assets[0].name       → GKUIRecorder-beta3.apk(12744047 字节)
-  #     * sha256       = .assets[0].digest     → 去掉 sha256: 前缀:
-  #                                              fe261923f73d07c7e0b3e238231d89553a772b64571df9db1d61e7bb8c72ec4f
-  #     * source_url   = tag → commit(gh api repos/…/commits/beta3 的 .sha):
-  #                                              4650818fbc158d996263b4a21b378af4deb9970a
-  #   name = GKUIRecorder:用户确认的模块内目录名。
-  #   signer_sha256:已由 GitHub Actions --collect-only 实测核实(2026-10-12,
-  #   Actions run 38230155998 / job 114747379251,apksigner print-certs 唯一证书 SHA-256):
-  #     * signer_sha256 = 10fd149d021f5fc263f6e6dcb580a3e7e60822d48b1c0f63751e8945b5a60c25
-  #     * signer_count  = 1
-  #     * versionCode   = 1(versionName=1.1,包名=org.lineageos.recorder.dev)
-  #   beta3.1 核验(2026-11-07):beta_3.1.apk 的 sha256 与 GitHub asset digest 一致
-  #   (183a2249388984439c26ce6e2e4448afde8d1f5fb711c700dc05c75318bd8eee),大小 49,352,506 B。
-  #   已登记前驱(beta2):
-  #     * previous_release_tag   = beta2
-  #     * previous_asset_name    = GKUIRecorder-beta2.apk
-  #     * previous_sha256        = f4c00ddb06145ab26fb4a4ba85f91bf866a22a33ad079044ed45da3d7f778f6f
-  #     * previous_signer_sha256 = 7cd26af2112c234f9bbfe2b21e3651c4e51a5d4c4de34b462c86bacd881e0985
-  #       (来源:Actions run 37788746483 / job 113350190290 实测)
-  #     供 C8 在刷入时检测 beta2 → beta3.1 跨版本签名断裂并给出「备份 → 手动卸载或删旧模块 → 重启」指引。
-  #   C3 显式确认制(2026-10-08 用户决策):该 APK 申请 android.permission.CAPTURE_AUDIO_OUTPUT
-  #   (通话录音所需,在 preflight 的 ADVISORY_LIST 内)。privileged_ack: true 表示明知
-  #   /system/app 只是"系统应用"标记、**不会授予**该权限、通话录音不会生效,仍以普通系统
-  #   应用纳入;通话录音需要 priv 变体(ROM 侧 priv-app + privapp 白名单)。
-  #   C8:已安装 APK 字节与目标 sha256 一致时可正常接管;检测到 beta2 → beta3.1 签名变更时整包中止。
+  # 录音机:最新 standalone Release v20261206.505
+  # GHA API 31/36 读取 APK: package/version/minSdk/targetSdk/signer;minSdk=31。
+  # 原 package org.lineageos.recorder.dev 已更换为独立 package;clean AVD 中未安装。
+  # APK 申请 CAPTURE_AUDIO_OUTPUT;普通 /system/app 不会因此获授,相关通话录音能力未验证。
   # ---------------------------------------------------------------------------
   - id: recorder
     name: GKUIRecorder
-    application_id: org.lineageos.recorder.dev
+    application_id: io.github.gxbangsong.gkuirecorder
     stock_package: org.lineageos.recorder
     repo: gx-bangsong/GKUIRecorder
     upstream: LineageOS/android_packages_apps_Recorder
     license: Apache-2.0
-    source_url: https://github.com/gx-bangsong/GKUIRecorder/commit/8473be8008466b52434887c549ec462fabdb865e
-    release_tag: "beta3.1"
-    asset_name: beta_3.1.apk
-    sha256: 183a2249388984439c26ce6e2e4448afde8d1f5fb711c700dc05c75318bd8eee
-    signer_sha256: e86cb9cb5499ef2e04d4b178488c31d7a46a9365aea5a34efde0cbf2ccf4d050
-    previous_release_tag: "beta2"
-    previous_asset_name: GKUIRecorder-beta2.apk
-    previous_sha256: f4c00ddb06145ab26fb4a4ba85f91bf866a22a33ad079044ed45da3d7f778f6f
-    previous_signer_sha256: 7cd26af2112c234f9bbfe2b21e3651c4e51a5d4c4de34b462c86bacd881e0985
-    installed_version_code: 1
+    source_url: https://github.com/gx-bangsong/GKUIRecorder/commit/fe07a462c4004f1dffe29fd9fa8723be08ce3bb0
+    release_tag: "v20261206.505"
+    asset_name: Recorder-standalone-20261206.505.apk
+    sha256: 3e458adb4da88d3d82d2e4d0240bca9a78ad0dbd14b8f1ed65484f03280b9207
+    signer_sha256: 2eaa964c9eae1ee70e131a6ca5f8f06d7c1c152a037cac33d01f585c758f214a
+    installed_version_code: none
     install_as: system_app
     privileged_ack: true
-    privileged_note: "通话录音不会生效,需 priv 变体(分支 recorder-priv)"
+    privileged_note: "普通 /system/app 不会获得 CAPTURE_AUDIO_OUTPUT;依赖该权限的通话录音能力可能不可用。"
     mode: coexist
     confidence: confirmed
     enabled: true

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Disposable API 26 AVD experiment: patch its ramdisk with Magisk, cold boot, inspect.
+# Disposable API 31 AVD experiment: patch its ramdisk with Magisk, cold boot, inspect.
 set -euo pipefail
 
-API_LEVEL=26
+API_LEVEL=31
 SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 [ -n "$SDK_ROOT" ] || { echo 'ANDROID_HOME / ANDROID_SDK_ROOT is unset' >&2; exit 2; }
 RUNNER_TEMP="${RUNNER_TEMP:-$(mktemp -d)}"
@@ -66,7 +66,7 @@ done
 [ -f "$RAMDISK" ] || { echo "Missing AVD ramdisk: $RAMDISK" >&2; exit 2; }
 
 PHASE=avd-create
-annotate notice "Magisk AVD" "Creating Android API 26 x86_64 AVD"
+annotate notice "Magisk AVD" "Creating Android API 31 x86_64 AVD"
 if [ -e /dev/kvm ]; then sudo chmod 666 /dev/kvm; fi
 mkdir -p "$AVD_HOME"
 printf 'no\n' | "$AVDMANAGER" create avd --force --name "$AVD_NAME" \
@@ -193,7 +193,7 @@ echo 'Magisk ramdisk patch, cold boot, and su root check passed.' >> "$REPORT"
 if [ "${VERIFY_GKUI_MODULE:-0}" = 1 ]; then
   PHASE=build-and-flash-gkui-module
   MODULE_PROBE_LOG="$RUNNER_TEMP/gkui-module-probe-console.log"
-  annotate notice "Magisk module probe" "Building and installing the normal GKUI-Pack module on this disposable API 26 AVD"
+  annotate notice "Magisk module probe" "Building and installing the normal GKUI-Pack module on this disposable API 31 AVD"
   if ! MAGISK_APK="$MAGISK_APK" bash "$(dirname "${BASH_SOURCE[0]}")/gha-magisk-module-probe.sh" > "$MODULE_PROBE_LOG" 2>&1; then
     MODULE_FAILURE="$(grep -E '::error|phase=|FAIL' "$MODULE_PROBE_LOG" | tail -n 4 | tr '\n' ' ' | cut -c1-1800 || true)"
     [ -n "$MODULE_FAILURE" ] || MODULE_FAILURE="module probe returned nonzero; last output: $(tail -n 8 "$MODULE_PROBE_LOG" | tr '\n' ' ' | cut -c1-1200)"
