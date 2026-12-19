@@ -897,17 +897,17 @@ PY_PRED
           FAKE_PM_PKG="io.github.gxbangsong.gkuirecorder" FAKE_PM_MODE="data" \
           FAKE_PM_SHA256="f4c00ddb06145ab26fb4a4ba85f91bf866a22a33ad079044ed45da3d7f778f6f" \
           sh "$MODSIG/customize.sh" 2>&1 )"; rc=$?
-  if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'beta2 → v20261206.505'; then
+  if [ $rc -ne 0 ] && grep -q 'beta2 → v20261206.505' <<< "$out"; then
     ok "C8:检测到 beta2 → v20261206.505 签名变更时整包中止(rc=$rc)"
   else
     bad "C8:beta2 → v20261206.505 签名变更未中止或缺少版本标记(rc=$rc)"; printf '%s\n' "$out" | tail -15
   fi
-  if printf '%s' "$out" | grep -q '备份' && printf '%s' "$out" | grep -q '手动卸载或删旧模块' && printf '%s' "$out" | grep -q '重启'; then
+  if grep -q '备份' <<< "$out" && grep -q '手动卸载或删旧模块' <<< "$out" && grep -q '重启' <<< "$out"; then
     ok "C8:签名断裂提示含完整三步指引(备份 → 手动卸载或删旧模块 → 重启)"
   else
     bad "C8:签名断裂提示缺少三步指引"
   fi
-  if printf '%s' "$out" | grep -q '严禁自动卸载或写 /data'; then
+  if grep -q '严禁自动卸载或写 /data' <<< "$out"; then
     ok "C8:明确声明严禁自动卸载或写 /data"
   else
     bad "C8:未声明严禁自动卸载或写 /data"
@@ -1918,7 +1918,7 @@ out="$(run_build "$NON_DANGEROUS_REPO" "$RUNTIME_APKS" "$WORK/dist-runtime-nonda
 NON_DANGEROUS_ZIP="$WORK/dist-runtime-nondangerous/GKUI-Pack-test-1.zip"
 if [ $rc -eq 0 ] && [ -f "$NON_DANGEROUS_ZIP" ] \
    && [ "$(unzip -p "$NON_DANGEROUS_ZIP" runtime-grants.list)" = "io.github.gxbangsong.gkuirecorder|android.permission.REQUEST_INSTALL_PACKAGES|appops" ] \
-   && ! printf '%s' "$out" | grep -q 'android.permission.INTERNET|grant'; then
+   && ! grep -q 'android.permission.INTERNET|grant' <<< "$out"; then
   ok "normal 权限未列入 runtime-grants.list(pm grant 默认 fail-closed)"
 else
   bad "normal 权限被错误纳入 runtime grants(rc=$rc)"; printf '%s\n' "$out" | tail -12
