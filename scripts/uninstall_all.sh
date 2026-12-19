@@ -80,7 +80,7 @@ if [ "$DRY_RUN" = 0 ]; then
   fi
 fi
 
-TSV="$(bash "$ROOT/build.sh" --emit-tsv)" || { err "读取 apps.yaml 失败"; exit 2; }
+TSV="$(bash "$ROOT/build.sh" --emit-tsv-adb)" || { err "读取 apps.yaml 失败"; exit 2; }
 [ -n "$TSV" ] || { err "apps.yaml 中没有 enabled 条目"; exit 2; }
 
 printf '%s=== 卸载通过 adb 安装的 GKUI 应用 ===%s\n' "$C_BLD" "$C_RST"

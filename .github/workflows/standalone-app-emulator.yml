@@ -1,0 +1,51 @@
+---
+# Exploratory verification of gx-bangsong's independent package variants.
+# This deliberately does not install Magisk or mutate the module image.
+name: Standalone GKUI app emulator probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: standalone-app-emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install-probe:
+    name: Android API ${{ matrix.api }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 36]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@035682743ab223ec9c6169af09811dff8247e520 # v3
+
+      - name: Install emulator and build tools
+        run: |
+          sdkmanager "emulator" "platform-tools" "platforms;android-${{ matrix.api }}" \
+            "build-tools;36.0.0" "system-images;android-${{ matrix.api }};default;x86_64"
+
+      - name: Download APKs, inspect metadata, and install on emulator
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/gha-emulator-probe.sh "${{ matrix.api }}"
+
+      - name: Save probe report and emulator logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: standalone-apk-probe-api-${{ matrix.api }}
+          path: |
+            ${{ runner.temp }}/standalone-apk-probe-api-${{ matrix.api }}.md
+            ${{ runner.temp }}/emulator-api-${{ matrix.api }}.log
+            ${{ runner.temp }}/avd-create.log
+          if-no-files-found: ignore
+          retention-days: 7

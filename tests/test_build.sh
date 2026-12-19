@@ -60,9 +60,9 @@ cp -a "$REPO_ROOT/device" "$WORK/repo/device"
 rm -f "$WORK/repo/device/framework-permissions.txt"
 chmod +x "$WORK/repo/scripts/"*.sh "$WORK/repo/scripts/"*.py "$WORK/repo/build.sh"
 
-# 10 个诊断包名(5 GKUI + 5 stock),service.sh 的 [2]/[6] 两节共用
-DIAG_GKUI_PKGS="ws.xsoh.etar.debug org.lineageos.glimpse.dev com.android.calculator2.dev com.android.deskclock.dev org.lineageos.recorder.dev"
-DIAG_STOCK_PKGS="org.lineageos.etar org.lineageos.glimpse com.android.calculator2 com.android.deskclock org.lineageos.recorder"
+# 16 个诊断包名(8 GKUI + 8 stock),service.sh 的 [2]/[6] 两节共用
+DIAG_GKUI_PKGS="ws.xsoh.etar.debug org.lineageos.glimpse.dev com.android.calculator2.dev com.android.deskclock.dev org.lineageos.recorder.dev com.gkui.dialer com.gkui.contacts com.gkui.messaging"
+DIAG_STOCK_PKGS="org.lineageos.etar org.lineageos.glimpse com.android.calculator2 com.android.deskclock org.lineageos.recorder com.android.dialer com.android.contacts com.android.messaging"
 
 # -----------------------------------------------------------------------------
 # 1) 桩工具:aapt / apksigner / pm
@@ -182,6 +182,9 @@ SIGNER_GAL=2222222222222222222222222222222222222222222222222222222222222222
 SIGNER_CALC=3333333333333333333333333333333333333333333333333333333333333333
 SIGNER_CLOCK=4444444444444444444444444444444444444444444444444444444444444444
 SIGNER_REC=5555555555555555555555555555555555555555555555555555555555555555
+SIGNER_DIALER=6666666666666666666666666666666666666666666666666666666666666666
+SIGNER_CONTACTS=7777777777777777777777777777777777777777777777777777777777777777
+SIGNER_SMS=8888888888888888888888888888888888888888888888888888888888888888
 # 录音机资产名以 apps.yaml 为准(不能在测试里硬编码,否则改资产名会与仓库脱节)
 ASSET_REC="$(python3 - "$REPO_ROOT/apps.yaml" <<'PYY'
 import re, sys
@@ -222,6 +225,9 @@ build_assets() { # $1=APK_DIR $2=是否让 clock 申请 privileged 权限 $3=cal
 uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'
 uses-permission: name='org.lineageos.recorder.dev.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
 #decl" "0"
+  make_fake_apk "$d/release-dialer-23.10.apk" "com.gkui.dialer" "100000" "$SIGNER_DIALER" "" "0"
+  make_fake_apk "$d/release-contacts-1.7.41.apk" "com.gkui.contacts" "110000" "$SIGNER_CONTACTS" "" "0"
+  make_fake_apk "$d/release-sms-1.0.46.apk" "com.gkui.messaging" "120000" "$SIGNER_SMS" "" "0"
 }
 
 # 把 workspace 里的 apps.yaml 补齐(sha256 按真实假 APK 计算,签名/版本按夹具)
@@ -236,6 +242,9 @@ fixtures = {
     "calculator": ("com.android.calculator2.dev", "70000", "$SIGNER_CALC"),
     "clock":      ("com.android.deskclock.dev",  "80000", "$SIGNER_CLOCK"),
     "recorder":   ("org.lineageos.recorder.dev", "90000", "$SIGNER_REC"),
+    "dialer":     ("com.gkui.dialer", "100000", "$SIGNER_DIALER"),
+    "contacts":   ("com.gkui.contacts", "110000", "$SIGNER_CONTACTS"),
+    "sms":        ("com.gkui.messaging", "120000", "$SIGNER_SMS"),
 }
 text = open(path, encoding="utf-8").read()
 blocks = text.split("  - id: ")
@@ -272,7 +281,7 @@ run_build() { # $1=工作区repo $2=APK_DIR $3=dist $4...=额外参数与环境(
 }
 
 # -----------------------------------------------------------------------------
-head1 "1) 真实仓库状态:五个应用(recorder 已切至 beta3.1)"
+head1 "1) 真实仓库状态:八个 module 应用(recorder 已切至 beta3.1)"
 # -----------------------------------------------------------------------------
 pending_todos="$(python3 - "$REPO_ROOT" <<'PYP'
 import json, subprocess, sys
@@ -301,7 +310,7 @@ if [ "$pending_todos" -gt 0 ]; then
   fi
 else
   if (cd "$REPO_ROOT" && bash build.sh --check --strict >/dev/null 2>&1); then
-    ok "--strict 下真实清单通过(五个应用已无 TODO)"
+    ok "--strict 下真实清单通过(八个应用已无 TODO)"
   else
     bad "真实清单 --strict 应通过(已无 TODO)"
   fi
@@ -446,7 +455,7 @@ if [ -f "$ZIP" ]; then
               META-INF/com/google/android/update-binary META-INF/com/google/android/updater-script; do
     if printf '%s\n' "$listing" | grep -q "^$need\$"; then ok "zip 内含 $need"; else bad "zip 缺少 $need"; fi
   done
-  for name in GKUICalendar GKUIPhotos GKUICalculator GKUIClock GKUIRecorder; do
+  for name in GKUICalendar GKUIPhotos GKUICalculator GKUIClock GKUIRecorder GKUIDialer GKUIContacts GKUIMessage; do
     if printf '%s\n' "$listing" | grep -q "^apks/$name.apk\$"; then ok "zip 内含 apks/$name.apk"; else bad "zip 缺少 apks/$name.apk"; fi
   done
   # 渲染检查:不得残留占位符
@@ -461,6 +470,12 @@ if [ -f "$ZIP" ]; then
     bad "customize.sh 清单格式不符合预期"
   fi
   if unzip -p "$ZIP" module.prop | grep -q 'versionCode=999999'; then ok "module.prop 已渲染 VERSION_CODE"; else bad "module.prop 未渲染"; fi
+  if unzip -p "$ZIP" module.prop | grep -qx 'author=gx-bangsong' \
+     && unzip -p "$ZIP_PRIV_TEST" module.prop | grep -qx 'author=gx-bangsong'; then
+    ok "普通版与 recorderpriv 模块作者均为 gx-bangsong"
+  else
+    bad "构建产物 module.prop 作者字段异常"
+  fi
   # 硬约束:module 内不得出现特权应用目录字样、不得有 replace 语义
   if unzip -l "$ZIP" | grep -q 'priv-app'; then bad "zip 内出现特权应用目录字样"; else ok "zip 内无特权应用目录字样(C3)"; fi
   if unzip -p "$ZIP" customize.sh | grep -qiE 'REPLACE|\.replace'; then bad "customize.sh 出现替换语义(C2)"; else ok "customize.sh 无替换语义(C2)"; fi
@@ -485,13 +500,16 @@ if [ -f "$ZIP" ]; then
     'org.lineageos.glimpse|org.lineageos.glimpse.dev' \
     'com.android.calculator2|com.android.calculator2.dev' \
     'com.android.deskclock|com.android.deskclock.dev' \
-    'org.lineageos.recorder|org.lineageos.recorder.dev')"
+    'org.lineageos.recorder|org.lineageos.recorder.dev' \
+    'com.android.dialer|com.gkui.dialer' \
+    'com.android.contacts|com.gkui.contacts' \
+    'com.android.messaging|com.gkui.messaging')"
   if [ "$(unzip -p "$ZIP" gkui-packages.list)" = "$expected_gkui_list" ] \
      && [ "$(unzip -p "$ZIP" stock-packages.list)" = "$expected_stock_list" ] \
      && [ "$(unzip -p "$ZIP" stock-gkui-map.list)" = "$expected_map" ] \
      && [ -z "$(unzip -p "$ZIP" stock-merged.list)" ] \
      && [ -z "$(unzip -p "$ZIP" runtime-grants.list)" ]; then
-    ok "构建按 enabled apps 生成 5 个 GKUI/stock 清单与映射,默认 merge/grant 清单为空"
+    ok "构建按 enabled apps 生成 8 个 GKUI/stock 清单与映射,默认 merge/grant 清单为空"
   else
     bad "构建生成的包清单/映射/默认可选清单不正确"
     unzip -p "$ZIP" gkui-packages.list; unzip -p "$ZIP" stock-gkui-map.list
@@ -721,7 +739,7 @@ stage_module() { # $1=目标目录:从构建产物准备一个"已安装模块"�
   mkdir -p "$d/apks"
   cp -a "$WORK/repo/module/." "$d/"
   unzip -p "$ZIP" customize.sh > "$d/customize.sh"
-  for name in GKUICalendar GKUIPhotos GKUICalculator GKUIClock GKUIRecorder; do
+  for name in GKUICalendar GKUIPhotos GKUICalculator GKUIClock GKUIRecorder GKUIDialer GKUIContacts GKUIMessage; do
     unzip -p "$ZIP" "apks/$name.apk" > "$d/apks/$name.apk"
   done
 }
@@ -780,7 +798,7 @@ if [ -f "$ZIP" ]; then
   else
     bad "customize.sh install.log 与 ui_print 输出不一致"
   fi
-  for name in GKUICalendar GKUIPhotos GKUICalculator GKUIClock GKUIRecorder; do
+  for name in GKUICalendar GKUIPhotos GKUICalculator GKUIClock GKUIRecorder GKUIDialer GKUIContacts GKUIMessage; do
     f="$MODOK/system/app/$name/$name.apk"
     if [ -f "$f" ]; then ok "已安装到 system/app/$name/$name.apk"; else bad "缺少 $f"; fi
   done
@@ -992,7 +1010,7 @@ done
 # 10.2 install_all:正常路径
 out="$(ADB_STUB_MODE=ok ia 2>&1)"; rc=$?
 if [ $rc -eq 0 ] && printf '%s' "$out" | grep -q '成功: 5'; then
-  ok "install_all 正常路径:5 个应用全部成功"
+  ok "install_all 正常路径:5 个 ADB-enabled 应用全部成功"
 else
   bad "install_all 正常路径异常(rc=$rc)"; printf '%s\n' "$out" | tail -12
 fi
@@ -1110,10 +1128,35 @@ if find "$REPO_ROOT/module" -type d -path '*/system/priv-app' -print -quit | gre
 else
   ok "module/ 不包含实际 privileged app 目录(C3;诊断中的目标路径不算目录内容)"
 fi
-if grep -rniE "dialer|telephony|messaging|contacts" "$REPO_ROOT/apps.yaml" >/dev/null 2>&1; then
-  bad "apps.yaml 命中 C4 禁用类别"
+if python3 - "$REPO_ROOT" <<'PY_C4'
+import json, re, subprocess, sys
+root = sys.argv[1]
+out = subprocess.run(["bash", "build.sh", "--dump-apps-json"], cwd=root,
+                     capture_output=True, text=True, check=True).stdout
+apps = json.loads(out)["apps"]
+allowed = {
+    "dialer": ("gx-bangsong/GKUIDialer", "com.gkui.dialer", "com.android.dialer"),
+    "contacts": ("gx-bangsong/GKUIContacts", "com.gkui.contacts", "com.android.contacts"),
+    "sms": ("gx-bangsong/GKUIMessage", "com.gkui.messaging", "com.android.messaging"),
+}
+seen = set()
+for app in apps:
+    if any(isinstance(app.get(k), str) and re.search(r"dialer|telephony|messaging|contacts", app[k], re.I)
+           for k in ("id", "name", "application_id", "stock_package", "repo", "upstream")):
+        assert app["id"] in allowed
+        assert (app["repo"], app["application_id"], app["stock_package"]) == allowed[app["id"]]
+        assert app.get("standalone_ack") is True
+        assert app.get("adb_install") is False
+        seen.add(app["id"])
+assert seen == set(allowed), seen
+adb_tsv = subprocess.run(["bash", "build.sh", "--emit-tsv-adb"], cwd=root,
+                         capture_output=True, text=True, check=True).stdout.splitlines()
+assert len(adb_tsv) == 5, len(adb_tsv)
+PY_C4
+then
+  ok "C4 standalone 条目仅限三款 allowlist 并保持 module-only(ADB 清单仍为 5 项)"
 else
-  ok "apps.yaml 未命中 C4 禁用类别"
+  bad "C4 standalone allowlist 或 adb_install 边界不正确"
 fi
 if python3 - "$REPO_ROOT" <<'PYEOF'
 # -*- coding: utf-8 -*-
@@ -1722,6 +1765,8 @@ app=None
 for i,line in enumerate(s):
     if line.startswith("  - id: "):
         app=line.split(":",1)[1].strip()
+    if app in ("dialer", "contacts", "sms") and line.startswith("    enabled:"):
+        s[i] = "    enabled: false"
     if app == "calendar" and line.startswith("    stock_package:"):
         s[i]="    stock_package: -"
     elif app == "gallery" and line.startswith("    stock_package:"):
@@ -2128,7 +2173,7 @@ if grep -qF -e '--- [6] dumpsys package (' "$DIAG_TEST/mod/GKUI-diag.txt" \
 else
   bad "诊断报告章节标题缺失"
 fi
-# 10 个包(5 GKUI + 5 stock)都必须出现在 [2] pm path 与 [6] dumpsys 两节
+# 16 个包(8 GKUI + 8 stock)都必须出现在 [2] pm path 与 [6] dumpsys 两节
 diag_missing=""
 for pkg in $DIAG_GKUI_PKGS $DIAG_STOCK_PKGS; do
   n="$(grep -c "^\[$pkg\]\$" "$DIAG_TEST/mod/GKUI-diag.txt" || true)"
@@ -2137,22 +2182,22 @@ for pkg in $DIAG_GKUI_PKGS $DIAG_STOCK_PKGS; do
   [ "$n" -eq "$expected_n" ] || diag_missing="$diag_missing $pkg($n)"
 done
 if [ -z "$diag_missing" ]; then
-  ok "[2]/[3]/[6] 三节覆盖全部 10 包;有匹配 launcher 的两项另有精确结果行"
+  ok "[2]/[3]/[6] 三节覆盖全部 16 包;有匹配 launcher 的两项另有精确结果行"
 else
-  bad "10 包采集缺失:$diag_missing"
+  bad "16 包采集缺失:$diag_missing"
 fi
-if [ "$(grep -c '^package:/system/stub/' "$DIAG_TEST/mod/GKUI-diag.txt" || true)" -eq 10 ]; then
-  ok "[2] 对 10 个包各执行一次 pm path(共 10 行路径)"
+if [ "$(grep -c '^package:/system/stub/' "$DIAG_TEST/mod/GKUI-diag.txt" || true)" -eq 16 ]; then
+  ok "[2] 对 16 个包各执行一次 pm path(共 16 行路径)"
 else
-  bad "[2] pm path 采集行数不是 10"
+  bad "[2] pm path 采集行数不是 16"
 fi
 # [6] 每包都要带 declared permissions 段、signatures 与 versionCode 行
 diag6="$(sed -n '/--- \[6\]/,/--- \[7\]/p' "$DIAG_TEST/mod/GKUI-diag.txt")"
-if [ "$(printf '%s\n' "$diag6" | grep -c '^    declared permissions:$' || true)" -eq 10 ] \
-   && [ "$(printf '%s\n' "$diag6" | grep -c 'signatures=PackageSignatures' || true)" -eq 10 ] \
-   && [ "$(printf '%s\n' "$diag6" | grep -c 'versionCode=90000' || true)" -eq 10 ] \
-   && [ "$(printf '%s\n' "$diag6" | grep -c 'User 0:' || true)" -eq 10 ]; then
-  ok "[6] 10 包 dumpsys 的 identity / User 0 / declared permissions / signatures / versionCode 均已采集"
+if [ "$(printf '%s\n' "$diag6" | grep -c '^    declared permissions:$' || true)" -eq 16 ] \
+   && [ "$(printf '%s\n' "$diag6" | grep -c 'signatures=PackageSignatures' || true)" -eq 16 ] \
+   && [ "$(printf '%s\n' "$diag6" | grep -c 'versionCode=90000' || true)" -eq 16 ] \
+   && [ "$(printf '%s\n' "$diag6" | grep -c 'User 0:' || true)" -eq 16 ]; then
+  ok "[6] 16 包 dumpsys 的 identity / User 0 / declared permissions / signatures / versionCode 均已采集"
 else
   bad "[6] dumpsys 采集不完整"
 fi

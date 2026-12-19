@@ -3,7 +3,7 @@
 > 面向以 agent 模式或人工方式修改本仓库的所有人。
 > **本文件的规则优先于任何"看起来更合理"的直觉。**
 >
-> 本轮验证口径只限虚拟机环境（AndVM，Pixel 5 / OnePlus7TPro 配置）；真实设备、KernelSU/APatch、A/B 与 OTA 均未验证。真实设备、`pm grant` / AppOps 与数据继承不得写成已验证。
+> 验证包括既有 AndVM 配置、GHA Android emulator API 26 / 36 上三款 standalone APK 的 metadata/并存安装，以及 API 26 AVD 上 Magisk v31.1 ramdisk patch、冷启动与 `su 0 id` root 测试。未验证 GKUI 模块在 Magisk 中刷入、通讯应用完整功能、真实设备、A/B、OTA、真实设备 grants / AppOps 或数据迁移。KernelSU/APatch 不在支持范围。
 
 ## 0. 这个仓库是什么
 
@@ -11,7 +11,7 @@
 装到已运行的设备上,有两种途径:
 
 1. **主方案(默认推荐)**:`scripts/install_all.sh` —— 通过 `adb install` 免 root 批量安装。
-2. **次方案**:`build.sh` 生成 systemless 模块 zip(Magisk / KernelSU / APatch),`mode` **恒为 coexist**。
+2. **次方案**:`build.sh` 生成 Magisk systemless 模块 zip,`mode` **恒为 coexist**；KernelSU/APatch 不在本仓库本轮支持范围。
 
 本仓库**不含任何 APK**,APK 由 CI 从 GitHub Releases 下载并校验 sha256。
 
@@ -44,7 +44,7 @@
 | C1 | 禁止推断 applicationId;未知值 `TODO` + 构建失败 | `build.sh` 字段校验 |
 | C2 | `mode` 恒为 `coexist`,禁止 `replace`、Magisk `REPLACE`、`.replace`，不改写 stock APK/分区。只对映射中路径不同且当前启用的 user 0 stock 执行 `pm disable-user`；同路径 `MERGED`、空路径 `ABSENT` 均 rc 0 跳过；GKUI disabled 与旧 tracked merged 状态先 `SELF-HEAL`。读取完整 `pm list packages -e/-d` 并匹配完整 `package:<name>` 行，禁止变量包名过滤。`keep-stock`、成功记录和卸载恢复保持可逆。Runtime grants 默认开启；`$MODDIR/no-auto-grant` 存在时完全跳过。不得 `pm uninstall`、不得写 `/data/data`。 | `build.sh`、`module/customize.sh`、`module/service.sh`、`module/uninstall.sh` |
 | C3 | 普通版落在 `/system/app/<Name>/`。仅 Recorder 提供特权变体；privileged 权限申请仍走 `privileged_ack` 显式确认。`build.sh` 从 `module/` 源码生成两种脚本，只替换 Recorder 落点与生成的 `privapp-permissions` XML，并验证变体脚本差异行仅含 `priv-app` / `privapp-permissions`。为满足 `.github/workflows/ci.yml`，`module/` 下任何文件不得出现字面 `priv-app`；`module-priv/` 仅保留 module.prop 模板。普通版 `/system/app` 不因此获得特权权限。 | `preflight-apk.sh`、`build.sh`、`module/customize.sh` |
-| C4 | 严禁纳入拨号 / 短信 / 联系人(`sharedUserId="android.uid.shared"` + platform 签名,第三方签名无法替换) | `apps.yaml` 字段校验 + CI 检查 |
+| C4 | 仅允许三个经过 GHA emulator 验证的 gx-bangsong standalone APK：`com.gkui.dialer`、`com.gkui.contacts`、`com.gkui.messaging`，均须 `standalone_ack: true` 且 `aapt xmltree` 无 `sharedUserId`；其他拨号/短信/联系人类条目仍拒绝。三款新条目 `adb_install: false`，只进 Magisk/systemless module，不进 ADB 默认安装清单。 | `apps.yaml` allowlist + preflight G2 + CI 检查 |
 | C5 | 仓库不得提交任何 `.apk` | `.gitignore`、`tests/test_build.sh` |
 | C6 | 记录 APK 签名证书 SHA-256;证书与 `apps.yaml` 不一致时 CI fail 并提示卸载重装会丢数据 | `preflight-apk.sh`、`release.yml` |
 | C7 | 不确定的值写 `TODO` 并让构建失败 | `build.sh` |
@@ -52,7 +52,7 @@
 
 唯一一处对 C7 的宽松处理:**`enabled: false` 的条目**里残留的 `TODO` 不阻断构建
 (它不参与构建)。这样某个应用在"事实待确认"的长期状态下不会卡死整个项目
-(v0.0.2 之前的录音机即如此;v0.0.3 起五个条目全部启用,当前没有条目用到这条宽松)。
+(v0.0.2 之前的录音机即如此;当前 8 个 module 条目全部启用,其中 3 个 standalone 应用仅参与 module 构建,未进入 ADB 安装清单)。
 需要字面语义时用 `--strict`。
 
 ### v0.0.8 stock、Clock merge 与 runtime grants
@@ -95,12 +95,11 @@ Prerequisite grants 必须排在 dependent 前。Service 使用 `pm grant` 或
 首行；失败后继续。仅当某包所有行成功后写 `granted/<pkg>.<versionCode>`；成功后不重复，撤销后重启
 也不自动重授，APK versionCode 变化产生一次新尝试。权限、package 名不能硬编码在 `service.sh`。
 
-构建报告、ZIP 要列出实际生成的权限；实际五个 APK 的 grant 清单只能从此次构建产物读取，不能猜测。
+构建报告、ZIP 要列出实际生成的权限；实际 8 个 APK 的 grant 清单只能从此次构建产物读取，不能猜测。三款 standalone APK 的 `adb_install: false` 只影响 ADB 脚本，不影响 module/preflight/runtime grant。
 `device/framework-permissions.txt` 只在头部补充提供的 AndVM 元数据，`--- [5]` 后权限正文必须
 逐字节不变。
 
-本轮验证范围：已在虚拟机环境（AndVM，Pixel 5 / OnePlus7TPro 配置）验证。真实设备、KernelSU/APatch、
-A/B、OTA、真实设备 `pm grant` / AppOps、`/product/app/DeskClock` 卸载恢复、闹钟数据继承均未验证。
+本轮既有应用验证范围：AndVM 虚拟机环境（Pixel 5 / OnePlus7TPro 配置）。新增 standalone APK 另经 GHA emulator API 26 / 36 做 metadata 与并存安装测试。Magisk 安装、真实设备、A/B、OTA、真实设备 `pm grant` / AppOps、`/product/app/DeskClock` 卸载恢复、闹钟数据继承均未验证；KernelSU/APatch 不在支持范围。
 
 ## 3. 目录地图
 
@@ -216,16 +215,16 @@ apps.yaml**,不要在别处再写一个 YAML 解析器(那会变成两套事实�
 
 `apps.yaml` 中已经填好的值**只能**来自可复核的来源,并且必须在 PR / 提交信息里说明出处:
 
-* 包名 / `stock_package`:在本仓库允许的验证范围内由 AndVM 虚拟机配置或 `probe-device.sh` 输出支持；未确认值必须为 TODO;
+* 包名 / `stock_package`:既有应用由 AndVM 虚拟机配置或 `probe-device.sh` 输出支持；三款 standalone app 由 GHA Android emulator API 26 / 36 上 aapt 与 `pm` 实测支持；未确认值必须为 TODO;
 * `release_tag` / `asset_name` / `sha256`:对应仓库的 Release 元数据
   (`gh api repos/<owner>/<repo>/releases`;`sha256` 取自 asset 的 `digest` 字段);
 * `source_url`(GPL 必需):Release tag 经 API 解析出的 commit 链接;
 * `signer_sha256`:实际 APK 的 `apksigner` 输出；`installed_version_code`:明确采集的目标环境数据。
-  不手写、不猜测；任何已验证表述均须限定为 AndVM 虚拟机配置，不能声称真实设备验证。
+  不手写、不猜测；设备行为结论必须分别注明 AndVM 或 GHA emulator API 26 / 36 的范围，不能据此声称真实设备验证。
 
 ## 8. 发布 / PR 与提交前自检
 
-PR 描述必须从最终构建 ZIP 的 `runtime-grants.list` 原样列出五个应用的权限与 method，不能手填或从 APK 源码猜；若实际 ZIP 尚未构建/访问，明确阻塞并索取产物。PR 同时列明未验证项：真实设备行为、KernelSU/APatch、A/B、OTA、卸载后 `/product/app/DeskClock` 恢复、闹钟数据继承、真实设备 `pm grant` 与 AppOps。
+PR 描述必须从最终构建 ZIP 的 `runtime-grants.list` 原样列出 8 个应用的权限与 method，不能手填或从 APK 源码猜；若实际 ZIP 尚未构建/访问，明确阻塞并索取产物。PR 同时列明未验证项：真实设备行为、通话/联系人/SMS 完整功能、Magisk 模块安装、KernelSU/APatch、A/B、OTA、卸载后 `/product/app/DeskClock` 恢复、闹钟数据继承、真实设备 `pm grant` 与 AppOps。
 
 `docs/TESTER.md` 不超过 15 行、没有命令，并包含“时钟只会有一个，这是正常的。”及“刷后等一分钟/不会出现权限弹窗”的提醒。
 
@@ -233,7 +232,8 @@ PR 描述必须从最终构建 ZIP 的 `runtime-grants.list` 原样列出五个�
 git ls-files | grep -c '\.apk$'                      # 必须为 0
 grep -rn "mode: replace" apps.yaml                   # 必须无结果
 grep -rn "priv-app" module/                          # 必须无结果
-grep -rniE "dialer|telephony|messaging|contacts" apps.yaml   # 必须无结果
+bash build.sh --check                                 # standalone allowlist 与 ack 必须通过
+bash build.sh --emit-tsv-adb | wc -l                  # 应为 5(standalone module-only 条目不走 ADB)
 bash tests/test_build.sh                             # 必须通过(含上述全部验收项的自动检查)
 find . -name '*.apk' -not -path './.git/*' | wc -l   # 必须为 0(含未跟踪文件)
 shellcheck -S error $(git ls-files '*.sh')           # 必须无 error

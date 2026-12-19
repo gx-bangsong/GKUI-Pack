@@ -74,8 +74,9 @@
 #   release-assets.githubusercontent.com 上的资产运行 apksigner,故按 C7 填 TODO,
 #   待 CI --collect-only 实测核对(预期值 10fd149d021f5fc263f6e6dcb580a3e7e60822d48b1c0f63751e8945b5a60c25)后回填。
 #
-# 本清单严禁加入 拨号 / 短信 / 联系人 类应用(C4:它们使用系统共享 UID 并依赖
-#   platform 签名,第三方签名无法替换,任何打包尝试都必然失败)。
+# C4:仅可加入 GHA emulator 验证过的 gx-bangsong standalone variant。
+#   APK 必须无 sharedUserId、包名独立于 stock、签名/资产摘要来自实测；
+#   install_as 仍为 system_app，平台签名/privileged 权限不会因 Magisk 自动获得。
 # =============================================================================
 schema_version: 1
 
@@ -242,6 +243,84 @@ apps:
     install_as: system_app
     privileged_ack: true
     privileged_note: "通话录音不会生效,需 priv 变体(分支 recorder-priv)"
+    mode: coexist
+    confidence: confirmed
+    enabled: true
+
+  # ---------------------------------------------------------------------------
+  # 独立拨号器(standalone Release v23.10;GHA Android API 26 / 36)
+  #   APK facts:applicationId/versionCode/minSdk/targetSdk/signer 由 GHA emulator
+  #   (run 50179889098) 从真实 Release APK 的 aapt/apksigner 实测；资产 digest 来自
+  #   GitHub Release API。两个 API 上与 stock 并存安装均通过，APK 无 sharedUserId。
+  #   clean emulator 上安装前未发现 standalone package，因此 installed_version_code=none；
+  #   真实设备若 /data 已有同包副本，C8 仍会中止并要求用户自行处理。
+  # ---------------------------------------------------------------------------
+  - id: dialer
+    name: GKUIDialer
+    application_id: com.gkui.dialer
+    stock_package: com.android.dialer
+    repo: gx-bangsong/GKUIDialer
+    upstream: LineageOS/android_packages_apps_Dialer
+    license: Apache-2.0
+    source_url: https://github.com/gx-bangsong/GKUIDialer/commit/6da8042323a97d5b3cba1fd975709cc42f29916f
+    release_tag: "v23.10"
+    asset_name: release-dialer-23.10.apk
+    sha256: 63d5b06299ab84d8994000681b28766201a9cc875915901664014da2fff8da88
+    signer_sha256: 26f0b587ad1db92f2ad345e67c5edeec7e94723230e60feaed4ffa8aa65a43f1
+    installed_version_code: none
+    install_as: system_app
+    standalone_ack: true
+    adb_install: false
+    privileged_ack: true
+    privileged_note: "普通 /system/app 不会获得 CAPTURE_AUDIO_OUTPUT、MODIFY_PHONE_STATE、READ_PRIVILEGED_PHONE_STATE、STATUS_BAR；依赖它们的通话录音、受保护电话状态和状态栏控制功能可能不可用。"
+    mode: coexist
+    confidence: confirmed
+    enabled: true
+
+  # ---------------------------------------------------------------------------
+  # 独立联系人(standalone Release v1.7.41;GHA Android API 26 / 36)
+  #   APK 与 stock 并存安装通过、无 sharedUserId；targetSdk=36。
+  # ---------------------------------------------------------------------------
+  - id: contacts
+    name: GKUIContacts
+    application_id: com.gkui.contacts
+    stock_package: com.android.contacts
+    repo: gx-bangsong/GKUIContacts
+    upstream: LineageOS/android_packages_apps_Contacts
+    license: Apache-2.0
+    source_url: https://github.com/gx-bangsong/GKUIContacts/commit/41f4c7d6328df1d3632cc2169effd01d9650af63
+    release_tag: "v1.7.41"
+    asset_name: release-contacts-1.7.41.apk
+    sha256: 9abab65880bcb48238c5ea5993f5461af8b9a7733537d3500e2b54bb58669558
+    signer_sha256: 26f0b587ad1db92f2ad345e67c5edeec7e94723230e60feaed4ffa8aa65a43f1
+    installed_version_code: none
+    install_as: system_app
+    standalone_ack: true
+    adb_install: false
+    mode: coexist
+    confidence: confirmed
+    enabled: true
+
+  # ---------------------------------------------------------------------------
+  # 独立短信(standalone Release v1.0.46;GHA Android API 26 / 36)
+  #   applicationId 已改为 com.gkui.messaging；APK 与 stock 并存安装通过、无 sharedUserId。
+  # ---------------------------------------------------------------------------
+  - id: sms
+    name: GKUIMessage
+    application_id: com.gkui.messaging
+    stock_package: com.android.messaging
+    repo: gx-bangsong/GKUIMessage
+    upstream: LineageOS/android_packages_apps_Messaging
+    license: Apache-2.0
+    source_url: https://github.com/gx-bangsong/GKUIMessage/commit/5208c24e00fe3b23d3bd035f25869793454cb2a6
+    release_tag: "v1.0.46"
+    asset_name: release-sms-1.0.46.apk
+    sha256: eb9b47e7bd98436e03123448a47fc8d719d216c8d3f64d4d0d0d18064ecb80b4
+    signer_sha256: 9b36cd2b5b8a59f33f86e0e7eaa2c593f546e46040edc49249dcd2ace87247c4
+    installed_version_code: none
+    install_as: system_app
+    standalone_ack: true
+    adb_install: false
     mode: coexist
     confidence: confirmed
     enabled: true
