@@ -217,6 +217,9 @@ print("Extracted Magisk AVD runtime binaries for", abi)
 PY
 chmod 0755 "$RUNTIME_DIR"/*
 mapfile -t RUNTIME_FILES < <(find "$RUNTIME_DIR" -maxdepth 1 -type f -print | sort)
+# The pinned ramdisk helper leaves /data/local/tmp/magisk as a directory;
+# avd_setup.sh requires a regular file at that exact path for the Magisk binary.
+device_root rm -rf /data/local/tmp/magisk
 RUNTIME_PUSH_LOG="$RUNNER_TEMP/magisk-runtime-push-api31.log"
 if ! "$ADB" push "${RUNTIME_FILES[@]}" /data/local/tmp/ >"$RUNTIME_PUSH_LOG" 2>&1; then
   while IFS= read -r line; do annotate error "Magisk runtime push" "$line"; done < "$RUNTIME_PUSH_LOG"
