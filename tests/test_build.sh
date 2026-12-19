@@ -624,12 +624,12 @@ if [ -f "$ZIP_PRIV" ]; then
   if grep -q '^excluded.*clock' "$WORK/dist-priv/build-manifest.txt" 2>/dev/null; then ok "build-manifest.txt 标记了 excluded"; else bad "清单未标记 excluded"; fi
 fi
 # 触发原因必须可核:报告要列出具体权限
-if printf '%s' "$out" | grep -q 'WRITE_SECURE_SETTINGS'; then ok "报告列出触发的特权权限(证据可核)"; else bad "报告未列出触发原因"; fi
+if grep -q 'WRITE_SECURE_SETTINGS' <<< "$out"; then ok "报告列出触发的特权权限(证据可核)"; else bad "报告未列出触发原因"; fi
 # 回归:真实 aapt 行里的平台代号(compileSdkVersionCodename='16')绝不能被当成包名
 if printf '%s' "$out" | grep -q 'name=16'; then bad "G1 把平台代号当成了包名(子串匹配回归)"; else ok "G1 未把平台代号(16)误当成包名"; fi
 if printf '%s' "$out" | grep -q 'name=io.github.gxbangsong.gkuicalendar'; then ok "G1 从真实形态的 badging 行取到正确包名"; else bad "G1 未取到正确包名"; fi
 # 仅报告:自声明权限用数值形式表示,需解码后打印(原始值 + 解码)
-if printf '%s' "$out" | grep -q 'signature|system'; then ok "自声明权限 protectionLevel 已解码(0x12 → signature|system)"; else bad "缺少 protectionLevel 解码"; fi
+if grep -q 'signature|system' <<< "$out"; then ok "自声明权限 protectionLevel 已解码(0x12 → signature|system)"; else bad "缺少 protectionLevel 解码"; fi
 if printf '%s' "$out" | grep -q '未检出 signature|privileged 权限声明'; then bad "仍输出误导性的『未检出 signature 声明』"; else ok "不再输出误导性的『未检出声明』结论"; fi
 # 去重:类型化值与 (Raw: ...) 各出现一次,报告里必须只留一条
 auth_n="$(printf '%s' "$out" | grep -c 'com.example.stub.fileprovider' || true)"
@@ -713,7 +713,7 @@ else
   bad "privileged_ack: false 的行为异常(rc=$rc)"
 fi
 if grep -q '^excluded	clock	.*WRITE_SECURE_SETTINGS' "$WORK/dist-ackfalse/build-manifest.txt" 2>/dev/null; then ok "excluded 行写明了触发的特权权限"; else bad "excluded 行缺少权限名"; fi
-if printf '%s' "$out" | grep -q 'privileged_ack: true'; then ok "排除提示告诉用户显式确认的写法"; else bad "排除提示未说明 privileged_ack"; fi
+if grep -q 'privileged_ack: true' <<< "$out"; then ok "排除提示告诉用户显式确认的写法"; else bad "排除提示未说明 privileged_ack"; fi
 
 # 7d) 非法取值:privileged_ack 只能是 true/false;privileged_note 不能脱离 ack: true 单独出现
 cp "$WORK/apps.yaml.noack" "$WORK/repo/apps.yaml"
@@ -1243,7 +1243,7 @@ if printf '%s' "$out" | grep -q 'versionCode: 未知'; then ok "报告里以『�
 sed -i.bak 's/^    installed_version_code: 79999$/    installed_version_code: 0/' "$WORK/repo/apps.yaml"
 out="$(run_build "$WORK/repo" "$WORK/apks-nover" "$WORK/dist-nover0" 2>&1)"; rc=$?
 if [ $rc -eq 0 ]; then ok "未声明 versionCode 且设备上为 0 → 相等放行(真实 clock 情形)"; else bad "该情形失败(rc=$rc)"; printf '%s\n' "$out" | tail -12; fi
-if printf '%s' "$out" | grep -q '平台按 0 处理'; then ok "明确说明未声明按平台语义记 0"; else bad "缺少未声明→0 的说明"; fi
+if grep -q '平台按 0 处理' <<< "$out"; then ok "明确说明未声明按平台语义记 0"; else bad "缺少未声明→0 的说明"; fi
 if grep -q '0(未声明)' "$WORK/dist-nover0/build-manifest.txt" 2>/dev/null; then ok "构建清单里记为该 APK 未声明"; else bad "清单未记录未声明"; fi
 mv "$WORK/repo/apps.yaml.bak" "$WORK/repo/apps.yaml"
 
