@@ -1308,14 +1308,15 @@ PYEOF
   printf '请把上面的值填入 apps.yaml(并删除对应的 TODO 注释),然后执行:\n'
   printf '    bash build.sh --check\n'
   if [ -f "$WORK/preflight-recorder.json" ] && [ -n "$PERM_DUMP" ] && [ -f "$ROOT/module-priv/module.prop" ]; then
-    PRIV_XML_PREVIEW="$WORK/privapp-permissions-org.lineageos.recorder.dev.xml"
+    RECORDER_PACKAGE="$(json_get "$WORK/preflight-recorder.json" application_id)"
+    PRIV_XML_PREVIEW="$WORK/privapp-permissions-$RECORDER_PACKAGE.xml"
     if priv_preview_out="$(python3 "$ROOT/scripts/generate-privapp-permissions.py" \
       --dump "$PERM_DUMP" \
       --mode "$PERM_MODE" \
       --app-json "$WORK/preflight-recorder.json" \
       --out "$PRIV_XML_PREVIEW" 2>&1)"; then
       printf '\n=== [采集预览] recorder-priv 权限判定明细 ===\n%s\n' "$priv_preview_out"
-      printf '\n=== [采集预览] privapp-permissions-org.lineageos.recorder.dev.xml 全文 ===\n'
+      printf '\n=== [采集预览] %s 全文 ===\n' "$(basename "$PRIV_XML_PREVIEW")"
       cat "$PRIV_XML_PREVIEW"
       # 在 $WORK/preview-zips 下试构建普通版与 TEST 版两个 zip 并输出各自的 unzip -l(不写入 $DIST_DIR)
       P_STAGE="$WORK/preview-stage"
@@ -1331,7 +1332,7 @@ PYEOF
       cp "$WORK/stock-packages.list" "$WORK/gkui-packages.list" \
         "$WORK/stock-gkui-map.list" "$WORK/stock-merged.list" "$WORK/runtime-grants.list" "$P_STAGE_PRIV/"
       cp "$ROOT/scripts/appop-map.txt" "$P_STAGE_PRIV/appop-map.txt"
-      cp "$PRIV_XML_PREVIEW" "$P_STAGE_PRIV/system/etc/permissions/privapp-permissions-org.lineageos.recorder.dev.xml"
+      cp "$PRIV_XML_PREVIEW" "$P_STAGE_PRIV/system/etc/permissions/$(basename "$PRIV_XML_PREVIEW")"
       P_ENTRIES=""
       P_PREDS=""
       while IFS='|' read -r C_ID C_NAME C_PKG _C_STOCK C_SHA; do
@@ -1470,7 +1471,8 @@ chmod 0755 "$STAGE"/*.sh "$STAGE/META-INF/com/google/android/update-binary"
 PRIV_ZIP_OUT=""
 if grep -q '^recorder|' "$WORK/included.txt" 2>/dev/null && [ -d "$ROOT/module-priv" ]; then
   [ -n "$PERM_DUMP" ] || die "缺少框架权限清单(device/framework-permissions.txt 或 device/framework-permissions.source.txt),无法生成 recorder-priv 白名单"
-  PRIV_XML="$WORK/privapp-permissions-org.lineageos.recorder.dev.xml"
+  RECORDER_PACKAGE="$(json_get "$WORK/preflight-recorder.json" application_id)"
+  PRIV_XML="$WORK/privapp-permissions-$RECORDER_PACKAGE.xml"
   priv_gen_out="$(python3 "$ROOT/scripts/generate-privapp-permissions.py" \
     --dump "$PERM_DUMP" \
     --mode "$PERM_MODE" \
@@ -1520,7 +1522,7 @@ $diff_out"
   cp "$ROOT/scripts/appop-map.txt" "$STAGE_PRIV/appop-map.txt"
   verify_stage_lists "$STAGE_PRIV"
   cp -a "$STAGE/apks/." "$STAGE_PRIV/apks/"
-  cp "$PRIV_XML" "$STAGE_PRIV/system/etc/permissions/privapp-permissions-org.lineageos.recorder.dev.xml"
+  cp "$PRIV_XML" "$STAGE_PRIV/system/etc/permissions/$(basename "$PRIV_XML")"
 
   if [ "$PRIV_IS_TEST" = 1 ]; then
     PRIV_NAME_SUFFIX="recorderpriv-TEST"

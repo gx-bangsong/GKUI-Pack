@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install the real, freshly-built GKUI-Pack Magisk module into the running API 26 AVD.
+# Install the real, freshly-built GKUI-Pack Magisk module into the running API 31 AVD.
 # Invoked by gha-magisk-avd-probe.sh only after Magisk's su root check has passed.
 set -euo pipefail
 
@@ -10,17 +10,17 @@ ADB="${ADB:-$SDK_ROOT/platform-tools/adb}"
 APK_DIR="$RUNNER_TEMP/gkui-module-apks"
 DIST_DIR="$RUNNER_TEMP/gkui-module-dist"
 DOWNLOAD_DIR="$RUNNER_TEMP/gkui-module-downloads"
-REPORT="$RUNNER_TEMP/gkui-module-api-26.md"
+REPORT="$RUNNER_TEMP/gkui-module-api-31.md"
 BUILD_LOG="$RUNNER_TEMP/gkui-module-build.log"
 INSTALL_LOG="$RUNNER_TEMP/gkui-module-install.log"
-MANAGER_LOG="$RUNNER_TEMP/magisk-manager-launch-api26.log"
-MAGISK_SETUP_LOG="$RUNNER_TEMP/magisk-avd-runtime-setup-api26.log"
-DEVICE_ZIP=/data/local/tmp/GKUI-Pack-api26.zip
+MANAGER_LOG="$RUNNER_TEMP/magisk-manager-launch-api31.log"
+MAGISK_SETUP_LOG="$RUNNER_TEMP/magisk-avd-runtime-setup-api31.log"
+DEVICE_ZIP=/data/local/tmp/GKUI-Pack-api31.zip
 MAGISK_CLI=''
 MODULE_ID=gkui-pack
-ADB_ROOT_LOG="$RUNNER_TEMP/adb-root-api26.log"
-MODULE_STATE_LOG="$RUNNER_TEMP/gkui-module-state-api26.log"
-PREBOOT_MODULE_LOG="$RUNNER_TEMP/gkui-module-preboot-state-api26.log"
+ADB_ROOT_LOG="$RUNNER_TEMP/adb-root-api31.log"
+MODULE_STATE_LOG="$RUNNER_TEMP/gkui-module-state-api31.log"
+PREBOOT_MODULE_LOG="$RUNNER_TEMP/gkui-module-preboot-state-api31.log"
 PHASE=initialization
 
 device_root() {
@@ -38,7 +38,7 @@ ensure_adb_root() {
 
 mkdir -p "$APK_DIR" "$DIST_DIR" "$DOWNLOAD_DIR"
 : > "$REPORT"
-printf '# GKUI-Pack Magisk module install probe (Android API 26)\n\n' >> "$REPORT"
+printf '# GKUI-Pack Magisk module install probe (Android API 31)\n\n' >> "$REPORT"
 
 annotate() {
   local level="$1" title="$2" message="$3"
@@ -112,13 +112,13 @@ PHASE=build-and-preflight-real-module
 if ! APK_DIR="$APK_DIR" DIST_DIR="$DIST_DIR" \
      AAPT="$SDK_ROOT/build-tools/36.0.0/aapt" \
      APKSIGNER="$SDK_ROOT/build-tools/36.0.0/apksigner" \
-     VERSION=gkui-avd-api26 VERSION_CODE="$(date -u +%y%m%d%H)" \
+     VERSION=gkui-avd-api31 VERSION_CODE="$(date -u +%y%m%d%H)" \
      bash "$ROOT/build.sh" --strict > "$BUILD_LOG" 2>&1; then
   tail -n 100 "$BUILD_LOG" >&2 || true
   fail 'build.sh --strict failed; see the build log artifact'
 fi
 
-MODULE_ZIP="$DIST_DIR/GKUI-Pack-gkui-avd-api26.zip"
+MODULE_ZIP="$DIST_DIR/GKUI-Pack-gkui-avd-api31.zip"
 [ -s "$MODULE_ZIP" ] || fail "normal module ZIP was not produced: $MODULE_ZIP"
 ZIP_SHA256="$(sha256sum "$MODULE_ZIP" | awk '{print $1}')"
 printf -- '- Built normal-variant ZIP: `%s`\n- ZIP SHA-256: `%s`\n\n' \
@@ -217,8 +217,18 @@ print("Extracted Magisk AVD runtime binaries for", abi)
 PY
 chmod 0755 "$RUNTIME_DIR"/*
 mapfile -t RUNTIME_FILES < <(find "$RUNTIME_DIR" -maxdepth 1 -type f -print | sort)
-"$ADB" push "${RUNTIME_FILES[@]}" /data/local/tmp/ >/dev/null
-"$ADB" push "$MAGISK_APK" /data/local/tmp/magisk.apk >/dev/null
+# The pinned ramdisk helper leaves /data/local/tmp/magisk as a directory;
+# avd_setup.sh requires a regular file at that exact path for the Magisk binary.
+device_root rm -rf /data/local/tmp/magisk
+RUNTIME_PUSH_LOG="$RUNNER_TEMP/magisk-runtime-push-api31.log"
+if ! "$ADB" push "${RUNTIME_FILES[@]}" /data/local/tmp/ >"$RUNTIME_PUSH_LOG" 2>&1; then
+  while IFS= read -r line; do annotate error "Magisk runtime push" "$line"; done < "$RUNTIME_PUSH_LOG"
+  fail 'adb could not push official Magisk runtime files to /data/local/tmp'
+fi
+if ! "$ADB" push "$MAGISK_APK" /data/local/tmp/magisk.apk >"$RUNTIME_PUSH_LOG" 2>&1; then
+  while IFS= read -r line; do annotate error "Magisk APK push" "$line"; done < "$RUNTIME_PUSH_LOG"
+  fail 'adb could not push the verified Magisk APK to /data/local/tmp'
+fi
 if ! timeout 180 "$ADB" shell sh /data/local/tmp/avd_setup.sh > "$MAGISK_SETUP_LOG" 2>&1; then
   tail -n 120 "$MAGISK_SETUP_LOG" >&2 || true
   fail 'official Magisk scripts/avd_setup.sh failed to initialize the module runtime'
@@ -341,10 +351,10 @@ for _ in $(seq 1 180); do
   fi
   sleep 2
 done
-[ "$booted" = yes ] || fail 'module-enabled API 26 AVD did not reach sys.boot_completed'
+[ "$booted" = yes ] || fail 'module-enabled API 31 AVD did not reach sys.boot_completed'
 echo '[module probe] device reboot completed'
 
-# The ramdisk patch provides root, but this API 26 AVD does not automatically
+# The ramdisk patch provides root, but this API 31 AVD does not automatically
 # execute Magisk's full module boot lifecycle on the reboot above. Replay the
 # official Magisk AVD test setup after reboot so pending modules_update entries
 # are activated through Magisk's own --post-fs-data / --service sequence.
@@ -447,7 +457,7 @@ done < "$RUNNER_TEMP/gkui-module-expected.tsv"
 
 printf '\n**PASS:** Magisk installed the rendered GKUI-Pack module; after a device reboot and the official Magisk AVD startup sequence, the module became active and PackageManager resolved all %s module APK(s) from `/system/app`.\n\n' \
   "$ENTRY_COUNT" >> "$REPORT"
-printf 'Scope: normal GKUI-Pack module ZIP only; API 26 x86_64 disposable AVD. This is not a privileged-variant, API 36, real-device, telephony-functionality, or user-data migration test.\n' >> "$REPORT"
+printf 'Scope: normal GKUI-Pack module ZIP only; API 31 x86_64 disposable AVD. This is not a privileged-variant, API 36, real-device, telephony-functionality, or user-data migration test.\n' >> "$REPORT"
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"

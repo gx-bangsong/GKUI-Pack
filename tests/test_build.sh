@@ -61,7 +61,7 @@ rm -f "$WORK/repo/device/framework-permissions.txt"
 chmod +x "$WORK/repo/scripts/"*.sh "$WORK/repo/scripts/"*.py "$WORK/repo/build.sh"
 
 # 16 个诊断包名(8 GKUI + 8 stock),service.sh 的 [2]/[6] 两节共用
-DIAG_GKUI_PKGS="ws.xsoh.etar.debug org.lineageos.glimpse.dev com.android.calculator2.dev com.android.deskclock.dev org.lineageos.recorder.dev com.gkui.dialer com.gkui.contacts com.gkui.messaging"
+DIAG_GKUI_PKGS="io.github.gxbangsong.gkuicalendar io.github.gxbangsong.gkuiphotos io.github.gxbangsong.gkuicalculator io.github.gxbangsong.gkuiclock io.github.gxbangsong.gkuirecorder com.gkui.dialer com.gkui.contacts com.gkui.messaging"
 DIAG_STOCK_PKGS="org.lineageos.etar org.lineageos.glimpse com.android.calculator2 com.android.deskclock org.lineageos.recorder com.android.dialer com.android.contacts com.android.messaging"
 
 # -----------------------------------------------------------------------------
@@ -210,20 +210,16 @@ build_assets() { # $1=APK_DIR $2=是否让 clock 申请 privileged 权限 $3=cal
   local d="$1" priv="${2:-0}" calm="${3:-}"
   rm -rf "$d"
   mkdir -p "$d"
-  make_fake_apk "$d/GKUICalendar-1.0.apk" "ws.xsoh.etar.debug" "50000" "$SIGNER_CAL" "$calm" "0"
-  make_fake_apk "$d/app-debug.apk" "org.lineageos.glimpse.dev" "60000" "$SIGNER_GAL" "" "0"
-  # 计算器的资产是 zip 包装:内层唯一的 APK
-  local tmp="$WORK/calc-src"
-  mkdir -p "$tmp"
-  make_fake_apk "$tmp/ExactCalculator-debug.apk" "com.android.calculator2.dev" "70000" "$SIGNER_CALC" "" "0"
-  ( cd "$tmp" && zip -q "$d/ExactCalculator-debug.apk.zip" "ExactCalculator-debug.apk" )
-  make_fake_apk "$d/DeskClock-debug.apk" "com.android.deskclock.dev" "80000" "$SIGNER_CLOCK" "" "$priv"
+  make_fake_apk "$d/GKUICalendar-standalone-20261217.7742.apk" "io.github.gxbangsong.gkuicalendar" "50000" "$SIGNER_CAL" "$calm" "0"
+  make_fake_apk "$d/Glimpse-standalone-20261210.709.apk" "io.github.gxbangsong.gkuiphotos" "60000" "$SIGNER_GAL" "" "0"
+  make_fake_apk "$d/ExactCalculator-standalone-20261215.2426.apk" "io.github.gxbangsong.gkuicalculator" "70000" "$SIGNER_CALC" "" "0"
+  make_fake_apk "$d/DeskClock-standalone-20261209.11533.apk" "io.github.gxbangsong.gkuiclock" "80000" "$SIGNER_CLOCK" "" "$priv"
   # 录音机:模块内 versionCode 90000 > 夹具安装值 89999 → G7 放行;
   # 模拟GKUIRecorder 的权限结构(含 CAPTURE_AUDIO_OUTPUT、REQUEST_INSTALL_PACKAGES 与包内自声明权限)
-  make_fake_apk "$d/$ASSET_REC" "org.lineageos.recorder.dev" "90000" "$SIGNER_REC" \
+  make_fake_apk "$d/$ASSET_REC" "io.github.gxbangsong.gkuirecorder" "90000" "$SIGNER_REC" \
 "uses-permission: name='android.permission.CAPTURE_AUDIO_OUTPUT'
 uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'
-uses-permission: name='org.lineageos.recorder.dev.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+uses-permission: name='io.github.gxbangsong.gkuirecorder.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
 #decl" "0"
   make_fake_apk "$d/release-dialer-23.10.apk" "com.gkui.dialer" "100000" "$SIGNER_DIALER" "" "0"
   make_fake_apk "$d/release-contacts-1.7.41.apk" "com.gkui.contacts" "110000" "$SIGNER_CONTACTS" "" "0"
@@ -237,11 +233,11 @@ patch_yaml() { # $1=workspace repo $2=APK_DIR
 import hashlib, os, re, sys
 path, apk_dir = sys.argv[1], sys.argv[2]
 fixtures = {
-    "calendar":   ("ws.xsoh.etar.debug",        "50000", "$SIGNER_CAL"),
-    "gallery":    ("org.lineageos.glimpse.dev", "60000", "$SIGNER_GAL"),
-    "calculator": ("com.android.calculator2.dev", "70000", "$SIGNER_CALC"),
-    "clock":      ("com.android.deskclock.dev",  "80000", "$SIGNER_CLOCK"),
-    "recorder":   ("org.lineageos.recorder.dev", "90000", "$SIGNER_REC"),
+    "calendar":   ("io.github.gxbangsong.gkuicalendar",        "50000", "$SIGNER_CAL"),
+    "gallery":    ("io.github.gxbangsong.gkuiphotos", "60000", "$SIGNER_GAL"),
+    "calculator": ("io.github.gxbangsong.gkuicalculator", "70000", "$SIGNER_CALC"),
+    "clock":      ("io.github.gxbangsong.gkuiclock",  "80000", "$SIGNER_CLOCK"),
+    "recorder":   ("io.github.gxbangsong.gkuirecorder", "90000", "$SIGNER_REC"),
     "dialer":     ("com.gkui.dialer", "100000", "$SIGNER_DIALER"),
     "contacts":   ("com.gkui.contacts", "110000", "$SIGNER_CONTACTS"),
     "sms":        ("com.gkui.messaging", "120000", "$SIGNER_SMS"),
@@ -281,7 +277,7 @@ run_build() { # $1=工作区repo $2=APK_DIR $3=dist $4...=额外参数与环境(
 }
 
 # -----------------------------------------------------------------------------
-head1 "1) 真实仓库状态:八个 module 应用(recorder 已切至 beta3.1)"
+head1 "1) 真实仓库状态:八个 module 应用(全部锁定standalone资产)"
 # -----------------------------------------------------------------------------
 pending_todos="$(python3 - "$REPO_ROOT" <<'PYP'
 import json, subprocess, sys
@@ -293,15 +289,15 @@ PYP
 )"
 out="$(cd "$REPO_ROOT" && bash build.sh --check 2>&1)"; rc=$?
 if [ "$pending_todos" -gt 0 ]; then
-  if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'signer_sha256 为 TODO'; then
-    ok "真实清单处于 beta3.1 signer 待采集态(C7 按预期拦截 TODO,rc=$rc)"
+  if [ $rc -ne 0 ] && grep -q 'signer_sha256 为 TODO' <<< "$out"; then
+    ok "真实清单 signer 待采集态(C7 按预期拦截 TODO,rc=$rc)"
   else
     bad "真实清单含 TODO 却未按 C7 拦截(rc=$rc)"; printf '%s\n' "$out" | tail -20
   fi
 else
   if [ $rc -eq 0 ]; then ok "bash build.sh --check 通过(rc=0):启用条目已无 TODO"; else bad "字段已齐全却未通过校验(rc=$rc)"; printf '%s\n' "$out" | tail -20; fi
 fi
-if printf '%s' "$out" | grep -qE '(\[纳入构建\]|\[跳过\]|recorder).*'; then ok "报告里 recorder 状态被显式打印"; else bad "未打印 recorder 状态"; fi
+if grep -qE '(\[纳入构建\]|\[跳过\]|recorder).*' <<< "$out"; then ok "报告里 recorder 状态被显式打印"; else bad "未打印 recorder 状态"; fi
 if [ "$pending_todos" -gt 0 ]; then
   if (cd "$REPO_ROOT" && bash build.sh --check --strict >/dev/null 2>&1); then
     bad "--strict 下含 TODO 的真实清单竟通过(违反 C7)"
@@ -318,10 +314,10 @@ fi
 # C7 的反向验证:启用条目里注入一个 TODO 后必须失败
 # (真实仓库已填齐,所以这里显式造出 C7 场景,避免该规则失去覆盖)
 cp "$REPO_ROOT/apps.yaml" "$WORK/c7-apps.yaml"
-sed -i 's/^    signer_sha256: 815d90d0.*/    signer_sha256: TODO/' "$WORK/c7-apps.yaml"
+sed -i 's/^    signer_sha256: 2eaa964c.*/    signer_sha256: TODO/' "$WORK/c7-apps.yaml"
 cp "$WORK/c7-apps.yaml" "$WORK/repo/apps.yaml"
 out="$(cd "$WORK/repo" && bash build.sh --check 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'signer_sha256 为 TODO'; then
+if [ $rc -ne 0 ] && grep -q 'signer_sha256 为 TODO' <<< "$out"; then
   ok "启用条目出现 TODO 时仍被 C7 挡住(反向验证)"
 else
   bad "启用条目的 TODO 未被挡住(rc=$rc)"
@@ -339,7 +335,7 @@ cp -a "$WORK/repo/." "$WORK/collect-repo/"
 cp "$REPO_ROOT/apps.yaml" "$WORK/collect-repo/apps.yaml"
 # 真实清单已填齐;为了覆盖"清单里还有 TODO 时 collect 仍能采集"这条路径,
 # 这里人为把 calendar 的签名证书改回 TODO(--collect-only 本就是为填值而存在)
-sed -i 's/^    signer_sha256: 815d90d0.*/    signer_sha256: TODO/' "$WORK/collect-repo/apps.yaml"
+sed -i 's/^    signer_sha256: 2eaa964c.*/    signer_sha256: TODO/' "$WORK/collect-repo/apps.yaml"
 if (cd "$WORK/collect-repo" && bash build.sh --check >/dev/null 2>&1); then
   bad "collect 夹具:含 TODO 却通过了普通校验(C7 失效)"
 else
@@ -375,7 +371,7 @@ if diff -q "$WORK/collect-apps.yaml.before" "$WORK/collect-repo/apps.yaml" >/dev
 else
   bad "--collect-only 改写了 apps.yaml"
 fi
-if printf '%s' "$out" | grep -q '可回填到 apps.yaml 的片段'; then
+if grep -q '可回填到 apps.yaml 的片段' <<< "$out"; then
   ok "--collect-only 打印可回填片段(仍需人工核对)"
 else
   bad "--collect-only 未打印回填片段"
@@ -402,7 +398,7 @@ python3 - "$COLLISION_REPO/apps.yaml" <<'PY_COLLISION'
 import sys
 p=sys.argv[1]
 s=open(p,encoding="utf-8").read()
-s=s.replace("    stock_package: org.lineageos.etar", "    stock_package: com.android.deskclock.dev", 1)
+s=s.replace("    stock_package: org.lineageos.etar", "    stock_package: io.github.gxbangsong.gkuiclock", 1)
 blocks=s.split("  - id: ")
 out=[blocks[0]]
 for block in blocks[1:]:
@@ -413,7 +409,7 @@ for block in blocks[1:]:
 open(p,"w",encoding="utf-8").write("".join(out))
 PY_COLLISION
 out="$(cd "$COLLISION_REPO" && bash build.sh --check 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'stock_package .*application_id 冲突'; then
+if [ $rc -ne 0 ] && grep -q 'stock_package .*application_id 冲突' <<< "$out"; then
   ok "stock_package 与另一 enabled application_id 冲突时构建校验失败"
 else
   bad "stock/GKUI 包名冲突未被拒绝(rc=$rc)"; printf '%s\n' "$out" | tail -10
@@ -421,15 +417,15 @@ fi
 
 head1 "3) 资产 sha256 不匹配必须失败(C5)"
 # -----------------------------------------------------------------------------
-cp "$WORK/apks/GKUICalendar-1.0.apk" "$WORK/apks/GKUICalendar-1.0.apk.bak"
-printf 'tampered\n' >> "$WORK/apks/GKUICalendar-1.0.apk"
+cp "$WORK/apks/GKUICalendar-standalone-20261217.7742.apk" "$WORK/apks/GKUICalendar-standalone-20261217.7742.apk.bak"
+printf 'tampered\n' >> "$WORK/apks/GKUICalendar-standalone-20261217.7742.apk"
 out="$(run_build "$WORK/repo" "$WORK/apks" "$WORK/dist-tamper" 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'sha256 不匹配'; then
+if [ $rc -ne 0 ] && grep -q 'sha256 不匹配' <<< "$out"; then
   ok "资产被篡改时构建失败并说明原因"
 else
   bad "资产被篡改却未失败(rc=$rc)"
 fi
-mv "$WORK/apks/GKUICalendar-1.0.apk.bak" "$WORK/apks/GKUICalendar-1.0.apk"
+mv "$WORK/apks/GKUICalendar-standalone-20261217.7742.apk.bak" "$WORK/apks/GKUICalendar-standalone-20261217.7742.apk"
 
 # -----------------------------------------------------------------------------
 head1 "4) 完整构建:生成模块 zip 并检查其内容"
@@ -464,7 +460,7 @@ if [ -f "$ZIP" ]; then
   else
     ok "customize.sh 已渲染"
   fi
-  if unzip -p "$ZIP" customize.sh | grep -q 'ws.xsoh.etar.debug|GKUICalendar|'; then
+  if unzip -p "$ZIP" customize.sh | grep -q 'io.github.gxbangsong.gkuicalendar|GKUICalendar|'; then
     ok "customize.sh 的清单包含 application_id|目录名|sha256"
   else
     bad "customize.sh 清单格式不符合预期"
@@ -496,11 +492,11 @@ if [ -f "$ZIP" ]; then
   expected_gkui_list="$(printf '%s\n' "$DIAG_GKUI_PKGS" | tr ' ' '\n')"
   expected_stock_list="$(printf '%s\n' "$DIAG_STOCK_PKGS" | tr ' ' '\n')"
   expected_map="$(printf '%s\n' \
-    'org.lineageos.etar|ws.xsoh.etar.debug' \
-    'org.lineageos.glimpse|org.lineageos.glimpse.dev' \
-    'com.android.calculator2|com.android.calculator2.dev' \
-    'com.android.deskclock|com.android.deskclock.dev' \
-    'org.lineageos.recorder|org.lineageos.recorder.dev' \
+    'org.lineageos.etar|io.github.gxbangsong.gkuicalendar' \
+    'org.lineageos.glimpse|io.github.gxbangsong.gkuiphotos' \
+    'com.android.calculator2|io.github.gxbangsong.gkuicalculator' \
+    'com.android.deskclock|io.github.gxbangsong.gkuiclock' \
+    'org.lineageos.recorder|io.github.gxbangsong.gkuirecorder' \
     'com.android.dialer|com.gkui.dialer' \
     'com.android.contacts|com.gkui.contacts' \
     'com.android.messaging|com.gkui.messaging')"
@@ -528,18 +524,18 @@ MERGED_APKS="$WORK/apks-original-package"
 MERGED_DIST="$WORK/dist-original-package"
 cp -a "$WORK/repo" "$MERGED_REPO"
 build_assets "$MERGED_APKS" 0
-printf '\n#original:com.android.deskclock\n#decl\n#auth\n' >> "$MERGED_APKS/DeskClock-debug.apk"
+printf '\n#original:com.android.deskclock\n#decl\n#auth\n' >> "$MERGED_APKS/DeskClock-standalone-20261209.11533.apk"
 patch_yaml "$MERGED_REPO" "$MERGED_APKS"
 out="$(run_build "$MERGED_REPO" "$MERGED_APKS" "$MERGED_DIST" 2>&1)"; rc=$?
 MERGED_ZIP="$MERGED_DIST/GKUI-Pack-test-1.zip"
 if [ $rc -eq 0 ] && [ -f "$MERGED_ZIP" ] \
    && [ "$(unzip -p "$MERGED_ZIP" stock-merged.list)" = "com.android.deskclock" ] \
-   && printf '%s' "$out" | grep -q '\[MERGED/替换\].*<original-package> 命中 stock_package'; then
+   && grep -q '\[MERGED/替换\].*<original-package> 命中 stock_package' <<< "$out"; then
   ok "fake APK original-package 与 stock package 相等时自动标记 MERGED 并从停用清单排除"
 else
   bad "original-package 未派生 merged 结果/摘要(rc=$rc)"; printf '%s\n' "$out" | tail -16
 fi
-if awk -F '\t' '$2 == "clock" { found=1; if ($10 == "true" && $11 == "com.android.deskclock" && $12 == "-" && $13 == "com.example.stub.fileprovider" && $14 ~ /android.permission.INTERNET/ && $15 == "com.android.deskclock.dev.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" && index($16, "0x12") > 0) ok=1 } END { exit (found && ok) ? 0 : 1 }' "$MERGED_DIST/build-manifest.txt" \
+if awk -F '\t' '$2 == "clock" { found=1; if ($10 == "true" && $11 == "com.android.deskclock" && $12 == "-" && $13 == "com.example.stub.fileprovider" && $14 ~ /android.permission.INTERNET/ && $15 == "io.github.gxbangsong.gkuiclock.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" && index($16, "0x12") > 0) ok=1 } END { exit (found && ok) ? 0 : 1 }' "$MERGED_DIST/build-manifest.txt" \
    && grep -q 'merge_with_stock=true' "$MERGED_DIST/PREFLIGHT-REPORT.md" \
    && grep -q 'com.android.deskclock' "$MERGED_DIST/PREFLIGHT-REPORT.md"; then
   ok "build manifest/preflight report 记录 original-package、merge、authority 与 declared permission 元数据"
@@ -551,7 +547,7 @@ fi
 SHARED_APK="$WORK/shared-user-id.apk"
 SHARED_REPORT="$WORK/shared-user-id-report.md"
 SHARED_JSON="$WORK/shared-user-id.json"
-make_fake_apk "$SHARED_APK" "com.android.deskclock.dev" "80000" "$SIGNER_CLOCK" '#shared:android.uid.system' "0"
+make_fake_apk "$SHARED_APK" "io.github.gxbangsong.gkuiclock" "80000" "$SIGNER_CLOCK" '#shared:android.uid.system' "0"
 out="$(AAPT="$WORK/bin/aapt" APKSIGNER="$WORK/bin/apksigner" \
   bash "$REPO_ROOT/scripts/preflight-apk.sh" "$SHARED_APK" clock \
   --report "$SHARED_REPORT" --json "$SHARED_JSON" --no-color 2>&1)"; rc=$?
@@ -574,9 +570,9 @@ head1 "5) 签名证书不一致必须失败(C6)"
 # -----------------------------------------------------------------------------
 sed -i.bak 's/    signer_sha256: 1111111111111111111111111111111111111111111111111111111111111111/    signer_sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/' "$WORK/repo/apps.yaml"
 out="$(run_build "$WORK/repo" "$WORK/apks" "$WORK/dist-signer" 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q '签名证书与 apps.yaml 不一致'; then
+if [ $rc -ne 0 ] && grep -q '签名证书与 apps.yaml 不一致' <<< "$out"; then
   ok "证书不一致时构建失败"
-  if printf '%s' "$out" | grep -q '数据会丢失'; then ok "提示了卸载重装会丢数据"; else bad "缺少数据丢失提示"; fi
+  if grep -q '数据会丢失' <<< "$out"; then ok "提示了卸载重装会丢数据"; else bad "缺少数据丢失提示"; fi
 else
   bad "证书不一致却未失败(rc=$rc)"
 fi
@@ -587,7 +583,7 @@ head1 "6) versionCode 不高于已安装版本必须失败(G7)"
 # -----------------------------------------------------------------------------
 sed -i.bak 's/^    installed_version_code: 49999$/    installed_version_code: 999999/' "$WORK/repo/apps.yaml"
 out="$(run_build "$WORK/repo" "$WORK/apks" "$WORK/dist-vc" 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q '压制'; then
+if [ $rc -ne 0 ] && grep -q '压制' <<< "$out"; then
   ok "versionCode 过小时构建失败并提示会被压制"
 else
   bad "versionCode 过小却未失败(rc=$rc)"
@@ -598,15 +594,15 @@ mv "$WORK/repo/apps.yaml.bak" "$WORK/repo/apps.yaml"
 sed -i.bak 's/^    installed_version_code: 49999$/    installed_version_code: 50000/' "$WORK/repo/apps.yaml"
 out="$(run_build "$WORK/repo" "$WORK/apks" "$WORK/dist-vc-eq" 2>&1)"; rc=$?
 if [ $rc -eq 0 ]; then ok "versionCode 与设备已装版本相同时构建通过(不再无条件阻断)"; else bad "相等却失败(rc=$rc)"; printf '%s\n' "$out" | tail -12; fi
-if printf '%s' "$out" | grep -q '同一版本'; then ok "相等时给出提示(同一版本构建)"; else bad "缺少相等说明"; fi
-if printf '%s' "$out" | grep -q 'C8'; then ok "相等时提示 C8(刷入前须卸载 /data 副本)"; else bad "缺少 C8 提示"; fi
+if grep -q '同一版本' <<< "$out"; then ok "相等时给出提示(同一版本构建)"; else bad "缺少相等说明"; fi
+if grep -q 'C8' <<< "$out"; then ok "相等时提示 C8(刷入前须卸载 /data 副本)"; else bad "缺少 C8 提示"; fi
 mv "$WORK/repo/apps.yaml.bak" "$WORK/repo/apps.yaml"
 
 # 6.3 none:实测设备上未安装该包名 → 不存在被压制的问题 → 应通过
 sed -i.bak 's/^    installed_version_code: 49999$/    installed_version_code: none/' "$WORK/repo/apps.yaml"
 out="$(run_build "$WORK/repo" "$WORK/apks" "$WORK/dist-vc-none" 2>&1)"; rc=$?
 if [ $rc -eq 0 ]; then ok "installed_version_code=none(实测未安装)时构建通过"; else bad "none 却失败(rc=$rc)"; printf '%s\n' "$out" | tail -12; fi
-if printf '%s' "$out" | grep -q '无该包名副本'; then ok "明确说明设备上没有该包名的副本"; else bad "缺少 none 的说明文案"; fi
+if grep -q '无该包名副本' <<< "$out"; then ok "明确说明设备上没有该包名的副本"; else bad "缺少 none 的说明文案"; fi
 mv "$WORK/repo/apps.yaml.bak" "$WORK/repo/apps.yaml"
 
 # -----------------------------------------------------------------------------
@@ -621,20 +617,20 @@ patch_yaml "$WORK/repo" "$WORK/apks-priv"
 out="$(run_build "$WORK/repo" "$WORK/apks-priv" "$WORK/dist-priv" 2>&1)"; rc=$?
 ZIP_PRIV="$WORK/dist-priv/GKUI-Pack-test-1.zip"
 if [ $rc -eq 0 ] && [ -f "$ZIP_PRIV" ]; then ok "存在 privileged 应用时构建仍成功(该应用被排除)"; else bad "构建失败(rc=$rc)"; printf '%s\n' "$out" | tail -20; fi
-if printf '%s' "$out" | grep -q '不适合模块化'; then ok "明确提示该应用不适合模块化,仅走 adb install"; else bad "缺少不适合模块化的提示"; fi
+if grep -q '不适合模块化' <<< "$out"; then ok "明确提示该应用不适合模块化,仅走 adb install"; else bad "缺少不适合模块化的提示"; fi
 if [ -f "$ZIP_PRIV" ]; then
-  if unzip -l "$ZIP_PRIV" | grep -q 'apks/GKUIClock.apk'; then bad "被排除的应用仍进了模块"; else ok "被排除的应用未进入模块"; fi
-  if unzip -l "$ZIP_PRIV" | grep -q 'apks/GKUICalendar.apk'; then ok "其余应用仍正常入包"; else bad "其余应用未入包"; fi
+  if unzip -l "$ZIP_PRIV" | grep -F 'apks/GKUIClock.apk' >/dev/null; then bad "被排除的应用仍进了模块"; else ok "被排除的应用未进入模块"; fi
+  if unzip -l "$ZIP_PRIV" | grep -F 'apks/GKUICalendar.apk' >/dev/null; then ok "其余应用仍正常入包"; else bad "其余应用未入包"; fi
   if grep -q '^excluded.*clock' "$WORK/dist-priv/build-manifest.txt" 2>/dev/null; then ok "build-manifest.txt 标记了 excluded"; else bad "清单未标记 excluded"; fi
 fi
 # 触发原因必须可核:报告要列出具体权限
-if printf '%s' "$out" | grep -q 'WRITE_SECURE_SETTINGS'; then ok "报告列出触发的特权权限(证据可核)"; else bad "报告未列出触发原因"; fi
+if grep -q 'WRITE_SECURE_SETTINGS' <<< "$out"; then ok "报告列出触发的特权权限(证据可核)"; else bad "报告未列出触发原因"; fi
 # 回归:真实 aapt 行里的平台代号(compileSdkVersionCodename='16')绝不能被当成包名
-if printf '%s' "$out" | grep -q 'name=16'; then bad "G1 把平台代号当成了包名(子串匹配回归)"; else ok "G1 未把平台代号(16)误当成包名"; fi
-if printf '%s' "$out" | grep -q 'name=ws.xsoh.etar.debug'; then ok "G1 从真实形态的 badging 行取到正确包名"; else bad "G1 未取到正确包名"; fi
+if grep -q 'name=16' <<< "$out"; then bad "G1 把平台代号当成了包名(子串匹配回归)"; else ok "G1 未把平台代号(16)误当成包名"; fi
+if grep -q 'name=io.github.gxbangsong.gkuicalendar' <<< "$out"; then ok "G1 从真实形态的 badging 行取到正确包名"; else bad "G1 未取到正确包名"; fi
 # 仅报告:自声明权限用数值形式表示,需解码后打印(原始值 + 解码)
-if printf '%s' "$out" | grep -q 'signature|system'; then ok "自声明权限 protectionLevel 已解码(0x12 → signature|system)"; else bad "缺少 protectionLevel 解码"; fi
-if printf '%s' "$out" | grep -q '未检出 signature|privileged 权限声明'; then bad "仍输出误导性的『未检出 signature 声明』"; else ok "不再输出误导性的『未检出声明』结论"; fi
+if grep -q 'signature|system' <<< "$out"; then ok "自声明权限 protectionLevel 已解码(0x12 → signature|system)"; else bad "缺少 protectionLevel 解码"; fi
+if grep -q '未检出 signature|privileged 权限声明' <<< "$out"; then bad "仍输出误导性的『未检出 signature 声明』"; else ok "不再输出误导性的『未检出声明』结论"; fi
 # 去重:类型化值与 (Raw: ...) 各出现一次,报告里必须只留一条
 auth_n="$(printf '%s' "$out" | grep -c 'com.example.stub.fileprovider' || true)"
 if [ "$auth_n" -eq 1 ]; then ok "authorities 已去重(只出现 1 次)"; else bad "authority 重复出现 ${auth_n} 次"; fi
@@ -669,7 +665,7 @@ cp "$WORK/repo/apps.yaml" "$WORK/apps.yaml.noack"
 set_ack "$WORK/repo" clock true "$ACK_NOTE"
 set_ack "$WORK/repo" calendar true
 out="$(cd "$WORK/repo" && bash build.sh --check 2>&1)"; rc=$?
-if [ $rc -eq 0 ] && printf '%s' "$out" | grep -q 'id=clock.*privileged_ack=true'; then
+if [ $rc -eq 0 ] && grep -q 'id=clock.*privileged_ack=true' <<< "$out"; then
   ok "privileged_ack: true 能通过清单校验,且在 --check 输出里显式标出"
 else
   bad "privileged_ack: true 的清单校验异常(rc=$rc)"; printf '%s\n' "$out" | tail -8
@@ -683,7 +679,7 @@ if [ -f "$ZIP_ACK" ]; then
   if unzip -l "$ZIP_ACK" | grep -q 'apks/GKUIClock.apk'; then ok "已显式确认的特权申请者以 system_app 纳入模块"; else bad "已确认的条目仍被排除"; fi
   if unzip -l "$ZIP_ACK" | grep -q 'priv-app'; then bad "ack 后 zip 内出现特权应用目录字样"; else ok "ack 后 zip 内仍无特权应用目录字样(物理底线不变)"; fi
   if unzip -l "$ZIP_ACK" | grep -qiE 'permissions/.*\.xml'; then bad "ack 后 zip 内出现权限白名单 XML"; else ok "ack 后 zip 内没有任何白名单 XML"; fi
-  if unzip -p "$ZIP_ACK" customize.sh | grep -q 'com.android.deskclock.dev|GKUIClock|'; then ok "渲染清单含已确认条目(落点仍是 system/app)"; else bad "渲染清单缺少已确认条目"; fi
+  if unzip -p "$ZIP_ACK" customize.sh | grep -q 'io.github.gxbangsong.gkuiclock|GKUIClock|'; then ok "渲染清单含已确认条目(落点仍是 system/app)"; else bad "渲染清单缺少已确认条目"; fi
 fi
 if grep -q '^excluded' "$MAN_ACK" 2>/dev/null; then bad "ack 后清单仍有 excluded 行"; else ok "ack 后清单没有 excluded 行"; fi
 clock_row="$(grep '^included	clock	' "$MAN_ACK" 2>/dev/null || true)"
@@ -696,9 +692,9 @@ case "$cal_row" in
   *"	-") ok "未申请特权权限的条目即使写了 ack 也不产生标注(note 列为 -)" ;;
   *) bad "calendar 行的 note 列异常:$cal_row" ;;
 esac
-if printf '%s' "$out" | grep -q '\[privileged_ack\].*WRITE_SECURE_SETTINGS.*'"$ACK_NOTE"; then ok "构建摘要逐条标注(权限名 + note)"; else bad "构建摘要缺少 ack 标注"; fi
-if printf '%s' "$out" | grep -q '并不会授予 signature|privileged 权限'; then ok "构建摘要说明 /system/app 不会授予特权权限"; else bad "构建摘要缺少『不会授予』说明"; fi
-if printf '%s' "$out" | grep -q '已排除出本模块'; then bad "ack 后仍打印了排除提示"; else ok "ack 后不再打印排除提示"; fi
+if grep -q '\[privileged_ack\].*WRITE_SECURE_SETTINGS.*'"$ACK_NOTE" <<< "$out"; then ok "构建摘要逐条标注(权限名 + note)"; else bad "构建摘要缺少 ack 标注"; fi
+if grep -q '并不会授予 signature|privileged 权限' <<< "$out"; then ok "构建摘要说明 /system/app 不会授予特权权限"; else bad "构建摘要缺少『不会授予』说明"; fi
+if grep -q '已排除出本模块' <<< "$out"; then bad "ack 后仍打印了排除提示"; else ok "ack 后不再打印排除提示"; fi
 if grep -q '结论: privileged_acknowledged' "$REP_ACK" 2>/dev/null && grep -q '标注: 该 APK 申请特权权限 android.permission.WRITE_SECURE_SETTINGS' "$REP_ACK" 2>/dev/null; then
   ok "PREFLIGHT-REPORT.md 标注结论 privileged_acknowledged + 权限名"
 else
@@ -717,17 +713,17 @@ else
   bad "privileged_ack: false 的行为异常(rc=$rc)"
 fi
 if grep -q '^excluded	clock	.*WRITE_SECURE_SETTINGS' "$WORK/dist-ackfalse/build-manifest.txt" 2>/dev/null; then ok "excluded 行写明了触发的特权权限"; else bad "excluded 行缺少权限名"; fi
-if printf '%s' "$out" | grep -q 'privileged_ack: true'; then ok "排除提示告诉用户显式确认的写法"; else bad "排除提示未说明 privileged_ack"; fi
+if grep -q 'privileged_ack: true' <<< "$out"; then ok "排除提示告诉用户显式确认的写法"; else bad "排除提示未说明 privileged_ack"; fi
 
 # 7d) 非法取值:privileged_ack 只能是 true/false;privileged_note 不能脱离 ack: true 单独出现
 cp "$WORK/apps.yaml.noack" "$WORK/repo/apps.yaml"
 set_ack "$WORK/repo" clock yes
 out="$(cd "$WORK/repo" && bash build.sh --check 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'privileged_ack=.* 非法'; then ok "privileged_ack: yes(非布尔)被拒绝"; else bad "非法 privileged_ack 未被拒绝(rc=$rc)"; fi
+if [ $rc -ne 0 ] && grep -q 'privileged_ack=.* 非法' <<< "$out"; then ok "privileged_ack: yes(非布尔)被拒绝"; else bad "非法 privileged_ack 未被拒绝(rc=$rc)"; fi
 cp "$WORK/apps.yaml.noack" "$WORK/repo/apps.yaml"
 set_ack "$WORK/repo" clock false "$ACK_NOTE"
 out="$(cd "$WORK/repo" && bash build.sh --check 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'privileged_note 只能与 privileged_ack: true'; then ok "privileged_note 脱离 ack: true 时被拒绝"; else bad "孤立的 privileged_note 未被拒绝(rc=$rc)"; fi
+if [ $rc -ne 0 ] && grep -q 'privileged_note 只能与 privileged_ack: true' <<< "$out"; then ok "privileged_note 脱离 ack: true 时被拒绝"; else bad "孤立的 privileged_note 未被拒绝(rc=$rc)"; fi
 cp "$WORK/apps.yaml.noack" "$WORK/repo/apps.yaml"
 
 # -----------------------------------------------------------------------------
@@ -748,7 +744,7 @@ if [ -f "$ZIP" ]; then
   # 8.1 冲突:/data 中已安装 → 必须中止,且不得自行卸载
   MODTEST="$WORK/modtest"
   stage_module "$MODTEST"
-  out="$( env PATH="$WORK/bin:$PATH" MODPATH="$MODTEST" FAKE_PM_PKG="ws.xsoh.etar.debug" \
+  out="$( env PATH="$WORK/bin:$PATH" MODPATH="$MODTEST" FAKE_PM_PKG="io.github.gxbangsong.gkuicalendar" \
           FAKE_PM_MODE="data" sh "$MODTEST/customize.sh" 2>&1 )"; rc=$?
   if [ $rc -ne 0 ]; then ok "同包名存在于 /data 时安装中止(rc=$rc)"; else bad "同包名冲突却未中止"; fi
   case "$out" in
@@ -768,9 +764,9 @@ if [ -f "$ZIP" ]; then
   # 8.2 已由系统分区提供 → 该条目跳过,其余继续
   MODSYS="$WORK/modsys"
   stage_module "$MODSYS"
-  out="$( env PATH="$WORK/bin:$PATH" MODPATH="$MODSYS" FAKE_PM_PKG="ws.xsoh.etar.debug" \
+  out="$( env PATH="$WORK/bin:$PATH" MODPATH="$MODSYS" FAKE_PM_PKG="io.github.gxbangsong.gkuicalendar" \
           FAKE_PM_MODE="system" sh "$MODSYS/customize.sh" 2>&1 )"; rc=$?
-  if [ $rc -eq 0 ] && printf '%s' "$out" | grep -q '模块已生效'; then
+  if [ $rc -eq 0 ] && grep -q '模块已生效' <<< "$out"; then
     ok "/system 已有同包名时跳过该条目并继续安装"
   else
     bad "系统分区已存在时的处理不符合预期(rc=$rc)"
@@ -815,7 +811,7 @@ if [ -f "$ZIP" ]; then
   printf 'x' >> "$MODBAD/apks/GKUICalendar.apk"
   out="$( env PATH="$WORK/bin:$PATH" MODPATH="$MODBAD" FAKE_PM_PKG="__none__" \
           FAKE_PM_MODE="absent" sh "$MODBAD/customize.sh" 2>&1 )"; rc=$?
-  if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q '完整性校验失败'; then
+  if [ $rc -ne 0 ] && grep -q '完整性校验失败' <<< "$out"; then
     ok "APK 完整性校验失败时中止安装"
   else
     bad "APK 被篡改却未中止(rc=$rc)"
@@ -838,12 +834,12 @@ if [ -f "$ZIP" ]; then
   fi
   system_children="$(find "$MODRES/system" -mindepth 1 -maxdepth 1 -print 2>/dev/null | sed 's|.*/||' | tr '\n' ' ')"
   if [ "$system_children" = "app " ]; then ok "清理后 system/ 下只剩 app/"; else bad "system/ 下仍有其它落点: $system_children"; fi
-  if printf '%s' "$out" | grep -q '\[清理\] 移除非当前变体所需的残留落点'; then ok "清理动作有明确提示"; else bad "缺少清理提示"; fi
+  if grep -q '\[清理\] 移除非当前变体所需的残留落点' <<< "$out"; then ok "清理动作有明确提示"; else bad "缺少清理提示"; fi
   if [ -f "$MODRES/system/app/GKUICalendar/GKUICalendar.apk" ]; then ok "清理不影响正常挂载"; else bad "清理后应用未挂载"; fi
 
   # 8.5 未渲染的 customize.sh(仓库原始版)必须拒绝安装
   out="$( env PATH="$WORK/bin:$PATH" MODPATH="$WORK/emptymod" sh "$REPO_ROOT/module/customize.sh" 2>&1 )"; rc=$?
-  if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q '未渲染'; then
+  if [ $rc -ne 0 ] && grep -q '未渲染' <<< "$out"; then
     ok "未渲染的模块(直接打包 module/)拒绝安装并说明原因"
   else
     bad "未渲染的模块未拒绝安装(rc=$rc)"
@@ -854,9 +850,9 @@ if [ -f "$ZIP" ]; then
   stage_module "$MODADOPT"
   REC_TARGET_SHA="$(sha256sum "$MODADOPT/apks/GKUIRecorder.apk" | awk '{print $1}')"
   out="$( env PATH="$WORK/bin:$PATH" MODPATH="$MODADOPT" \
-          FAKE_PM_PKG="org.lineageos.recorder.dev" FAKE_PM_MODE="data" \
+          FAKE_PM_PKG="io.github.gxbangsong.gkuirecorder" FAKE_PM_MODE="data" \
           FAKE_PM_SHA256="$REC_TARGET_SHA" sh "$MODADOPT/customize.sh" 2>&1 )"; rc=$?
-  if [ $rc -eq 0 ] && printf '%s' "$out" | grep -q '\[接管\].*org.lineageos.recorder.dev'; then
+  if [ $rc -eq 0 ] && grep -q '\[接管\].*io.github.gxbangsong.gkuirecorder' <<< "$out"; then
     ok "C8:已安装 APK 字节与目标 sha256 一致时正常接管(rc=0)"
   else
     bad "C8:字节与目标 sha256 一致却未能正常接管(rc=$rc)"; printf '%s\n' "$out" | tail -15
@@ -867,24 +863,51 @@ if [ -f "$ZIP" ]; then
     bad "C8:接管后缺少 GKUIRecorder.apk"
   fi
 
-  # 8.8 C8:检测到 beta2 → beta3.1 签名变更时整包中止并给出三步指引(备份 → 手动卸载或删旧模块 → 重启)
-  MODSIG="$WORK/modsig"
-  stage_module "$MODSIG"
+  # 8.8 C8:用独立 fixture 添加历史签名元数据,验证同包名签名迁移仍 fail-closed。
+  PRED_REPO="$WORK/repo-with-predecessor"
+  cp -a "$WORK/repo" "$PRED_REPO"
+  python3 - "$PRED_REPO/apps.yaml" <<'PY_PRED'
+import sys
+p=sys.argv[1]
+s=open(p,encoding="utf-8").read()
+needle="    signer_sha256: 2222222222222222222222222222222222222222222222222222222222222222"
+# The fixture is re-written by patch_yaml; add predecessor facts to only the recorder block.
+blocks=s.split("  - id: ")
+out=[blocks[0]]
+for block in blocks[1:]:
+    if block.splitlines()[0].strip()=="recorder":
+        block=block.replace("    installed_version_code:",
+            "    previous_release_tag: beta2\n    previous_sha256: f4c00ddb06145ab26fb4a4ba85f91bf866a22a33ad079044ed45da3d7f778f6f\n    previous_signer_sha256: 7cd26af2112c234f9bbfe2b21e3651c4e51a5d4c4de34b462c86bacd881e0985\n    installed_version_code:",1)
+    out.append("  - id: "+block)
+open(p,"w",encoding="utf-8").write("".join(out))
+PY_PRED
+  patch_yaml "$PRED_REPO" "$WORK/apks"
+  out="$(run_build "$PRED_REPO" "$WORK/apks" "$WORK/dist-predecessor" 2>&1)"; rc=$?
+  ZIP_NORMAL="$ZIP"
+  ZIP="$WORK/dist-predecessor/GKUI-Pack-test-1.zip"
+  if [ $rc -eq 0 ] && [ -f "$ZIP" ]; then
+    MODSIG="$WORK/modsig"
+    stage_module "$MODSIG"
+  else
+    bad "C8 predecessor fixture did not build(rc=$rc)"; printf '%s\n' "$out" | tail -15
+    MODSIG="$WORK/modsig"
+    stage_module "$MODSIG"
+  fi
   out="$( env PATH="$WORK/bin:$PATH" MODPATH="$MODSIG" \
-          FAKE_PM_PKG="org.lineageos.recorder.dev" FAKE_PM_MODE="data" \
+          FAKE_PM_PKG="io.github.gxbangsong.gkuirecorder" FAKE_PM_MODE="data" \
           FAKE_PM_SHA256="f4c00ddb06145ab26fb4a4ba85f91bf866a22a33ad079044ed45da3d7f778f6f" \
           sh "$MODSIG/customize.sh" 2>&1 )"; rc=$?
-  if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'beta2 → beta3.1'; then
-    ok "C8:检测到 beta2 → beta3.1 签名变更时整包中止(rc=$rc)"
+  if [ $rc -ne 0 ] && grep -q 'beta2 → v20261206.505' <<< "$out"; then
+    ok "C8:检测到 beta2 → v20261206.505 签名变更时整包中止(rc=$rc)"
   else
-    bad "C8:beta2 → beta3.1 签名变更未中止或缺少版本标记(rc=$rc)"; printf '%s\n' "$out" | tail -15
+    bad "C8:beta2 → v20261206.505 签名变更未中止或缺少版本标记(rc=$rc)"; printf '%s\n' "$out" | tail -15
   fi
-  if printf '%s' "$out" | grep -q '备份' && printf '%s' "$out" | grep -q '手动卸载或删旧模块' && printf '%s' "$out" | grep -q '重启'; then
+  if grep -q '备份' <<< "$out" && grep -q '手动卸载或删旧模块' <<< "$out" && grep -q '重启' <<< "$out"; then
     ok "C8:签名断裂提示含完整三步指引(备份 → 手动卸载或删旧模块 → 重启)"
   else
     bad "C8:签名断裂提示缺少三步指引"
   fi
-  if printf '%s' "$out" | grep -q '严禁自动卸载或写 /data'; then
+  if grep -q '严禁自动卸载或写 /data' <<< "$out"; then
     ok "C8:明确声明严禁自动卸载或写 /data"
   else
     bad "C8:未声明严禁自动卸载或写 /data"
@@ -894,6 +917,7 @@ if [ -f "$ZIP" ]; then
   else
     bad "C8:签名变更中止后仍残留 system/ 目录"
   fi
+  ZIP="$ZIP_NORMAL"
 else
   bad "第 4 步未产出 zip,跳过 C8 测试"
 fi
@@ -961,12 +985,12 @@ case "${1:-}" in
           list)
             [ "${1:-}" = "packages" ] && shift
             case "${1:-}" in
-              -3) printf 'package:ws.xsoh.etar.debug\npackage:com.example.stubrecorder\n' ;;
+              -3) printf 'package:io.github.gxbangsong.gkuicalendar\npackage:com.example.stubrecorder\n' ;;
               -d) printf 'package:org.lineageos.recorder\n' ;;
             esac ;;
           path)
             case "${1:-}" in
-              ws.xsoh.etar.debug) echo "package:/data/app/~~x==/ws.xsoh.etar.debug-y/base.apk" ;;
+              io.github.gxbangsong.gkuicalendar) echo "package:/data/app/~~x==/io.github.gxbangsong.gkuicalendar-y/base.apk" ;;
               org.lineageos.etar) echo "package:/system/app/Etar/Etar.apk" ;;
               com.android.deskclock) echo "package:/system/app/DeskClock/DeskClock.apk" ;;
             esac ;;
@@ -976,7 +1000,7 @@ case "${1:-}" in
         shift
         [ "${1:-}" = "package" ] && shift
         case "${1:-}" in
-          ws.xsoh.etar.debug) printf '    versionCode=50000 minSdk=21 targetSdk=34\n    versionName=1.0\n' ;;
+          io.github.gxbangsong.gkuicalendar) printf '    versionCode=50000 minSdk=21 targetSdk=34\n    versionName=1.0\n' ;;
         esac
         exit 0 ;;
     esac
@@ -998,49 +1022,49 @@ pb() { ( cd "$WORK/repo" && env PATH="$WORK/bin:$PATH" bash scripts/probe-device
 
 # 10.1 install_all:dry-run
 out="$(ADB_STUB_MODE=ok ia --dry-run 2>&1)"; rc=$?
-if [ $rc -eq 0 ] && printf '%s' "$out" | grep -q '\[dry-run\] adb install -r'; then
+if [ $rc -eq 0 ] && grep -q '\[dry-run\] adb install -r' <<< "$out"; then
   ok "install_all --dry-run 只打印命令"
 else
   bad "install_all --dry-run 异常(rc=$rc)"
 fi
-for pkg in ws.xsoh.etar.debug org.lineageos.glimpse.dev com.android.calculator2.dev com.android.deskclock.dev org.lineageos.recorder.dev; do
-  if printf '%s' "$out" | grep -q "$pkg"; then ok "dry-run 覆盖 $pkg"; else bad "dry-run 未覆盖 $pkg"; fi
+for pkg in io.github.gxbangsong.gkuicalendar io.github.gxbangsong.gkuiphotos io.github.gxbangsong.gkuicalculator io.github.gxbangsong.gkuiclock io.github.gxbangsong.gkuirecorder; do
+  if grep -q "$pkg" <<< "$out"; then ok "dry-run 覆盖 $pkg"; else bad "dry-run 未覆盖 $pkg"; fi
 done
 
 # 10.2 install_all:正常路径
 out="$(ADB_STUB_MODE=ok ia 2>&1)"; rc=$?
-if [ $rc -eq 0 ] && printf '%s' "$out" | grep -q '成功: 5'; then
+if [ $rc -eq 0 ] && grep -q '成功: 5' <<< "$out"; then
   ok "install_all 正常路径:5 个 ADB-enabled 应用全部成功"
 else
   bad "install_all 正常路径异常(rc=$rc)"; printf '%s\n' "$out" | tail -12
 fi
-if printf '%s' "$out" | grep -q '默认应用'; then ok "安装后提示切换默认日历/图库"; else bad "缺少默认应用切换提示"; fi
-if printf '%s' "$out" | grep -q 'adb uninstall' && printf '%s' "$out" | grep -q 'disable-user'; then
+if grep -q '默认应用' <<< "$out"; then ok "安装后提示切换默认日历/图库"; else bad "缺少默认应用切换提示"; fi
+if grep -q 'adb uninstall' <<< "$out" && grep -q 'disable-user' <<< "$out"; then
   ok "破坏性操作只打印建议命令(adb uninstall / disable-user)"
 else
   bad "缺少建议命令清单"
 fi
-if printf '%s' "$out" | grep -q '计算器历史'; then ok "打印了数据丢失范围说明"; else bad "缺少数据丢失说明"; fi
+if grep -q '计算器历史' <<< "$out"; then ok "打印了数据丢失范围说明"; else bad "缺少数据丢失说明"; fi
 
 # 10.3 install_all:错误码人话解释(三个必需覆盖项)
 out="$(ADB_STUB_MODE=update ia 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'INSTALL_FAILED_UPDATE_INCOMPATIBLE' \
-   && printf '%s' "$out" | grep -q '数据会丢失'; then
+if [ $rc -ne 0 ] && grep -q 'INSTALL_FAILED_UPDATE_INCOMPATIBLE'  <<< "$out"\
+   && grep -q '数据会丢失' <<< "$out"; then
   ok "UPDATE_INCOMPATIBLE → 人话解释 + 数据丢失警告"
 else
   bad "UPDATE_INCOMPATIBLE 解释缺失(rc=$rc)"
 fi
-if printf '%s' "$out" | grep -q 'adb uninstall ws.xsoh.etar.debug'; then ok "给出卸载命令建议(不代执行)"; else bad "未给出卸载建议"; fi
+if grep -q 'adb uninstall io.github.gxbangsong.gkuicalendar' <<< "$out"; then ok "给出卸载命令建议(不代执行)"; else bad "未给出卸载建议"; fi
 out="$(ADB_STUB_MODE=provider ia 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'INSTALL_FAILED_CONFLICTING_PROVIDER' \
-   && printf '%s' "$out" | grep -q 'authority'; then
+if [ $rc -ne 0 ] && grep -q 'INSTALL_FAILED_CONFLICTING_PROVIDER'  <<< "$out"\
+   && grep -q 'authority' <<< "$out"; then
   ok "CONFLICTING_PROVIDER → 人话解释"
 else
   bad "CONFLICTING_PROVIDER 解释缺失(rc=$rc)"
 fi
 out="$(ADB_STUB_MODE=perm ia 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'INSTALL_FAILED_DUPLICATE_PERMISSION' \
-   && printf '%s' "$out" | grep -q '权限'; then
+if [ $rc -ne 0 ] && grep -q 'INSTALL_FAILED_DUPLICATE_PERMISSION'  <<< "$out"\
+   && grep -q '权限' <<< "$out"; then
   ok "DUPLICATE_PERMISSION → 人话解释"
 else
   bad "DUPLICATE_PERMISSION 解释缺失(rc=$rc)"
@@ -1048,16 +1072,16 @@ fi
 
 # 10.4 install_all:无设备 / 缺 APK
 out="$(ADB_STUB_MODE=nodevice ia 2>&1)"; rc=$?
-if [ $rc -eq 2 ] && printf '%s' "$out" | grep -q '没有检测到已授权的设备'; then
+if [ $rc -eq 2 ] && grep -q '没有检测到已授权的设备' <<< "$out"; then
   ok "无设备时友好退出(rc=2,不做任何修改)"
 else
   bad "无设备处理异常(rc=$rc)"
 fi
 out="$(ADB_STUB_MODE=twodev ia 2>&1)"; rc=$?
-if [ $rc -eq 2 ] && printf '%s' "$out" | grep -q '多台设备'; then ok "多设备时要求 -s 指定"; else bad "多设备处理异常(rc=$rc)" ; fi
+if [ $rc -eq 2 ] && grep -q '多台设备' <<< "$out"; then ok "多设备时要求 -s 指定"; else bad "多设备处理异常(rc=$rc)" ; fi
 mkdir -p "$WORK/noapk"
 out="$( cd "$WORK/repo" && env PATH="$WORK/bin:$PATH" APK_DIR="$WORK/noapk" bash scripts/install_all.sh 2>&1 )"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'gh release download'; then
+if [ $rc -ne 0 ] && grep -q 'gh release download' <<< "$out"; then
   ok "缺 APK 时打印具体的下载命令"
 else
   bad "缺 APK 处理异常(rc=$rc)"
@@ -1065,47 +1089,47 @@ fi
 
 # 10.5 uninstall_all
 out="$(ADB_STUB_MODE=ok ua 2>&1)"; rc=$?
-if [ $rc -eq 2 ] && printf '%s' "$out" | grep -q '交互式终端'; then
+if [ $rc -eq 2 ] && grep -q '交互式终端' <<< "$out"; then
   ok "uninstall_all 在非交互环境拒绝执行(防误删),需显式 --yes"
 else
   bad "uninstall_all 非交互未拒绝(rc=$rc)"
 fi
 out="$(ADB_STUB_MODE=ok ua --yes --dry-run 2>&1)"
-if printf '%s' "$out" | grep -q 'adb uninstall'; then ok "uninstall_all --dry-run 打印卸载命令"; else bad "uninstall_all dry-run 异常"; fi
+if grep -q 'adb uninstall' <<< "$out"; then ok "uninstall_all --dry-run 打印卸载命令"; else bad "uninstall_all dry-run 异常"; fi
 out="$(ADB_STUB_MODE=ok ua --yes 2>&1)"; rc=$?
-if [ $rc -eq 0 ] && printf '%s' "$out" | grep -q '成功: 5'; then ok "uninstall_all --yes 正常卸载 5 项"; else bad "uninstall_all 异常(rc=$rc)"; fi
-if printf '%s' "$out" | grep -q 'pm enable org.lineageos.etar'; then ok "提示用户自行 pm enable 恢复自带应用"; else bad "缺少 pm enable 提示"; fi
-if printf '%s' "$out" | grep -q 'adb uninstall com.android.deskclock.dev'; then bad "打印了错误的自带应用卸载命令"; else ok "未给出卸载自带应用的命令"; fi
+if [ $rc -eq 0 ] && grep -q '成功: 5' <<< "$out"; then ok "uninstall_all --yes 正常卸载 5 项"; else bad "uninstall_all 异常(rc=$rc)"; fi
+if grep -q 'pm enable org.lineageos.etar' <<< "$out"; then ok "提示用户自行 pm enable 恢复自带应用"; else bad "缺少 pm enable 提示"; fi
+if grep -q 'adb uninstall io.github.gxbangsong.gkuiclock' <<< "$out"; then bad "打印了错误的自带应用卸载命令"; else ok "未给出卸载自带应用的命令"; fi
 
 # 10.6 probe-device:只读、不改 apps.yaml、不落 APK
 cp "$WORK/repo/apps.yaml" "$WORK/apps.yaml.before-probe"
 out="$(ADB_STUB_MODE=ok pb --yaml-snippet --filter stubrecorder 2>&1)"; rc=$?
 if [ $rc -eq 0 ]; then ok "probe-device 正常退出"; else bad "probe-device 失败(rc=$rc)"; fi
-if printf '%s' "$out" | grep -q 'versionCode → 50000'; then ok "probe 采集到设备实测 versionCode(按规格用 dumpsys)"; else bad "probe 未取到 versionCode"; fi
-if printf '%s' "$out" | grep -q 'com.example.stubrecorder'; then
+if grep -q 'versionCode → 50000' <<< "$out"; then ok "probe 采集到设备实测 versionCode(按规格用 dumpsys)"; else bad "probe 未取到 versionCode"; fi
+if grep -q 'com.example.stubrecorder' <<< "$out"; then
   ok "probe 能列出用户空间包(用于实测未确认的包名,禁止按规律推断)"
 else
   bad "probe 未列出用户空间包"
 fi
-if printf '%s' "$out" | grep -q 'signer_sha256(设备上那一份)'; then
+if grep -q 'signer_sha256(设备上那一份)' <<< "$out"; then
   ok "probe 输出了设备侧 APK 的签名信息行(apksigner 可用时)"
 else
   bad "probe 未输出签名信息行"
 fi
 out2="$(ADB_STUB_MODE=ok APKSIGNER=/nonexistent-apksigner pb 2>&1)"; rc2=$?
-if [ $rc2 -eq 0 ] && printf '%s' "$out2" | grep -q '<未取到>'; then
+if [ $rc2 -eq 0 ] && grep -q '<未取到>' <<< "$out2"; then
   ok "apksigner 不可用时优雅降级(只缺该项,不报错)"
 else
   bad "apksigner 缺失时未优雅降级(rc=$rc2)"
 fi
 # 未安装的包名必须给出可回填的 none,而不是占位符(否则用户照抄会撞上校验)
 out3="$(ADB_STUB_MODE=ok pb --yaml-snippet 2>&1)"
-if printf '%s' "$out3" | grep -q 'installed_version_code: none'; then
+if grep -q 'installed_version_code: none' <<< "$out3"; then
   ok "probe 对未安装/取不到 versionCode 的包给出 none(可直接回填)"
 else
   bad "probe 未给出 none 形式的结果"
 fi
-if printf '%s' "$out3" | grep -q '未安装,无法取得\|<不适用'; then
+if grep -q '未安装,无法取得\|<不适用' <<< "$out3"; then
   bad "probe 仍输出不可回填的占位符"
 else
   ok "probe 不再输出不可回填的占位符"
@@ -1170,24 +1194,21 @@ for app in data["apps"]:
         # 仍留 TODO),而不是"application_id 必须以 TODO 开头"。后者每回填一个实测字段
         # 就要连 CI 工作流一起改,而工作流只能由用户经网页编辑器落地 —— 徒增耦合。
         signer_ok = (
-            app["signer_sha256"] == "e86cb9cb5499ef2e04d4b178488c31d7a46a9365aea5a34efde0cbf2ccf4d050"
+            app["signer_sha256"] == "2eaa964c9eae1ee70e131a6ca5f8f06d7c1c152a037cac33d01f585c758f214a"
             and app["confidence"] == "confirmed"
         )
-        ok = (app["application_id"] == "org.lineageos.recorder.dev"
+        ok = (app["application_id"] == "io.github.gxbangsong.gkuirecorder"
               and app["application_id"] != app["stock_package"]
-              and str(app["installed_version_code"]) == "1"
-              and app["release_tag"] == "beta3.1"
-              and app["asset_name"] == "beta_3.1.apk"
-              and app["sha256"] == "183a2249388984439c26ce6e2e4448afde8d1f5fb711c700dc05c75318bd8eee"
-              and app["previous_release_tag"] == "beta2"
-              and app["previous_sha256"] == "f4c00ddb06145ab26fb4a4ba85f91bf866a22a33ad079044ed45da3d7f778f6f"
-              and app["previous_signer_sha256"] == "7cd26af2112c234f9bbfe2b21e3651c4e51a5d4c4de34b462c86bacd881e0985"
+              and str(app["installed_version_code"]) == "none"
+              and app["release_tag"] == "v20261206.505"
+              and app["asset_name"] == "Recorder-standalone-20261206.505.apk"
+              and app["sha256"] == "3e458adb4da88d3d82d2e4d0240bca9a78ad0dbd14b8f1ed65484f03280b9207"
               and app["_enabled"] is True
               and signer_ok)
         sys.exit(0 if ok else 1)
 sys.exit(1)
 PYEOF
-then ok "recorder:已切到 beta3.1 并保留 beta2 前驱(包名/versionCode/哈希/signer 已核实)"; else bad "recorder 条目不符合要求"; fi
+then ok "recorder:锁定最新 standalone v20261206.505 (package/versionCode/哈希/signer 已核实)"; else bad "recorder 条目不符合要求"; fi
 if grep -q '^\*.apk$' "$REPO_ROOT/.gitignore" && grep -q '^dist/$' "$REPO_ROOT/.gitignore" \
    && grep -q '^build/$' "$REPO_ROOT/.gitignore" && grep -q '^\*.keystore$' "$REPO_ROOT/.gitignore"; then
   ok ".gitignore 含 *.apk / dist/ / build/ / *.keystore"
@@ -1200,7 +1221,7 @@ if grep -q '^\*.apk$' "$REPO_ROOT/.gitignore" && [ "$count_apk" = "0" ]; then ok
 head1 "12) APK 未声明 versionCode:必须明确失败并解释(G7)"
 # -----------------------------------------------------------------------------
 # 真实 CI 上遇到过:LineageOS 的 DeskClock APK 的 badging 行为
-#   package: name='com.android.deskclock.dev' versionCode='' versionName=''
+#   package: name='io.github.gxbangsong.gkuiclock' versionCode='' versionName=''
 # 平台语义:未声明 → 按 0 处理(AndVM 配置记录为 0,见 apps.yaml)。
 # 因此 G7 的行为是:
 #   * 设备上有副本且副本版本更高 → 失败(模块内更旧,会被压制);
@@ -1208,12 +1229,12 @@ head1 "12) APK 未声明 versionCode:必须明确失败并解释(G7)"
 #   * 设备上无副本(none)→ 放行;
 #   * 报告里必须写明"未在 manifest 里声明 versionCode",而不是留空白。
 build_assets "$WORK/apks-nover" 0
-printf '#nover\n' >> "$WORK/apks-nover/DeskClock-debug.apk"
+printf '#nover\n' >> "$WORK/apks-nover/DeskClock-standalone-20261209.11533.apk"
 patch_yaml "$WORK/repo" "$WORK/apks-nover"
 out="$(run_build "$WORK/repo" "$WORK/apks-nover" "$WORK/dist-nover" 2>&1)"; rc=$?
 if [ $rc -ne 0 ]; then ok "未声明 versionCode 的 APK 让构建失败(rc=$rc)"; else bad "缺少 versionCode 却构建成功"; fi
-if printf '%s' "$out" | grep -q '未在 manifest 里声明 versionCode'; then ok "失败原因解释清楚(指明 APK 未声明 versionCode)"; else bad "失败原因不明确"; fi
-if printf '%s' "$out" | grep -q 'versionCode: 未知'; then ok "报告里以『未知』表示而不是空白"; else bad "报告里未标明 versionCode 未知"; fi
+if grep -q '未在 manifest 里声明 versionCode' <<< "$out"; then ok "失败原因解释清楚(指明 APK 未声明 versionCode)"; else bad "失败原因不明确"; fi
+if grep -q 'versionCode: 未知' <<< "$out"; then ok "报告里以『未知』表示而不是空白"; else bad "报告里未标明 versionCode 未知"; fi
 # 12.1 设备上已有副本、且副本版本更高(79999)→ 模块内(未声明→0)更旧 → 必须失败
 #      (12.1 的三条断言见上)
 
@@ -1222,7 +1243,7 @@ if printf '%s' "$out" | grep -q 'versionCode: 未知'; then ok "报告里以『�
 sed -i.bak 's/^    installed_version_code: 79999$/    installed_version_code: 0/' "$WORK/repo/apps.yaml"
 out="$(run_build "$WORK/repo" "$WORK/apks-nover" "$WORK/dist-nover0" 2>&1)"; rc=$?
 if [ $rc -eq 0 ]; then ok "未声明 versionCode 且设备上为 0 → 相等放行(真实 clock 情形)"; else bad "该情形失败(rc=$rc)"; printf '%s\n' "$out" | tail -12; fi
-if printf '%s' "$out" | grep -q '平台按 0 处理'; then ok "明确说明未声明按平台语义记 0"; else bad "缺少未声明→0 的说明"; fi
+if grep -q '平台按 0 处理' <<< "$out"; then ok "明确说明未声明按平台语义记 0"; else bad "缺少未声明→0 的说明"; fi
 if grep -q '0(未声明)' "$WORK/dist-nover0/build-manifest.txt" 2>/dev/null; then ok "构建清单里记为该 APK 未声明"; else bad "清单未记录未声明"; fi
 mv "$WORK/repo/apps.yaml.bak" "$WORK/repo/apps.yaml"
 
@@ -1230,7 +1251,7 @@ mv "$WORK/repo/apps.yaml.bak" "$WORK/repo/apps.yaml"
 sed -i.bak 's/^    installed_version_code: 79999$/    installed_version_code: none/' "$WORK/repo/apps.yaml"
 out="$(run_build "$WORK/repo" "$WORK/apks-nover" "$WORK/dist-nover2" 2>&1)"; rc=$?
 if [ $rc -eq 0 ]; then ok "设备上无副本 + APK 未声明 versionCode → 放行(无压制风险)"; else bad "该情形仍失败(rc=$rc)"; printf '%s\n' "$out" | tail -12; fi
-if printf '%s' "$out" | grep -q '不会被压制'; then ok "说明了为何放行(不会被压制)"; else bad "缺少放行理由"; fi
+if grep -q '不会被压制' <<< "$out"; then ok "说明了为何放行(不会被压制)"; else bad "缺少放行理由"; fi
 mv "$WORK/repo/apps.yaml.bak" "$WORK/repo/apps.yaml"
 
 # -----------------------------------------------------------------------------
@@ -1266,19 +1287,19 @@ fi
 # - CAPTURE_AUDIO_OUTPUT (signature|privileged|role) → 应写入 XML
 # - REQUEST_INSTALL_PACKAGES (signature|appop) → 复合级别不含 privileged,不误判为纯 signature,不写入
 # - RECORD_AUDIO (dangerous|instant) → 不写入
-# - org.lineageos.recorder.dev.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION (APK 自声明且在自身包名命名空间内) → 自动排除,不要求出现在框架权限表中
+# - io.github.gxbangsong.gkuirecorder.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION (APK 自声明且在自身包名命名空间内) → 自动排除,不要求出现在框架权限表中
 cat > "$WORK/rec-pf-ok.json" <<'EOF'
 {
   "app_id": "recorder",
-  "application_id": "org.lineageos.recorder.dev",
+  "application_id": "io.github.gxbangsong.gkuirecorder",
   "requested_permissions": [
     "android.permission.CAPTURE_AUDIO_OUTPUT",
     "android.permission.RECORD_AUDIO",
     "android.permission.REQUEST_INSTALL_PACKAGES",
-    "org.lineageos.recorder.dev.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+    "io.github.gxbangsong.gkuirecorder.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
   ],
   "declared_permissions": [
-    "org.lineageos.recorder.dev.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+    "io.github.gxbangsong.gkuirecorder.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
   ]
 }
 EOF
@@ -1302,7 +1323,7 @@ fi
 cat > "$WORK/rec-pf-foreign.json" <<'EOF'
 {
   "app_id": "recorder",
-  "application_id": "org.lineageos.recorder.dev",
+  "application_id": "io.github.gxbangsong.gkuirecorder",
   "requested_permissions": [
     "android.permission.CAPTURE_AUDIO_OUTPUT",
     "com.other.pkg.CUSTOM_PERM"
@@ -1314,7 +1335,7 @@ cat > "$WORK/rec-pf-foreign.json" <<'EOF'
 EOF
 out="$(python3 "$REPO_ROOT/scripts/generate-privapp-permissions.py" \
   --dump "$SRC_DUMP" --app-json "$WORK/rec-pf-foreign.json" --out "$WORK/privapp-foreign.xml" 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && [ ! -f "$WORK/privapp-foreign.xml" ] && printf '%s' "$out" | grep -q 'fail-closed'; then
+if [ $rc -ne 0 ] && [ ! -f "$WORK/privapp-foreign.xml" ] && grep -q 'fail-closed' <<< "$out"; then
   ok "包名命名空间外的自声明权限触发 fail-closed 且不产出 XML"
 else
   bad "跨包名自声明权限未被 fail-closed 拦截(rc=$rc)"; printf '%s\n' "$out"
@@ -1324,7 +1345,7 @@ fi
 cat > "$WORK/rec-pf-puresig.json" <<'EOF'
 {
   "app_id": "recorder",
-  "application_id": "org.lineageos.recorder.dev",
+  "application_id": "io.github.gxbangsong.gkuirecorder",
   "requested_permissions": [
     "android.permission.CAPTURE_AUDIO_OUTPUT",
     "android.permission.CONFIRM_FULL_BACKUP"
@@ -1334,7 +1355,7 @@ cat > "$WORK/rec-pf-puresig.json" <<'EOF'
 EOF
 out="$(python3 "$REPO_ROOT/scripts/generate-privapp-permissions.py" \
   --dump "$SRC_DUMP" --app-json "$WORK/rec-pf-puresig.json" --out "$WORK/privapp-puresig.xml" 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && [ ! -f "$WORK/privapp-puresig.xml" ] && printf '%s' "$out" | grep -q '纯 signature 权限'; then
+if [ $rc -ne 0 ] && [ ! -f "$WORK/privapp-puresig.xml" ] && grep -q '纯 signature 权限' <<< "$out"; then
   ok "纯 signature 权限仍触发 fail-closed"
 else
   bad "纯 signature 权限未被拦截(rc=$rc)"; printf '%s\n' "$out"
@@ -1421,7 +1442,7 @@ PYS
      && [ -f "$MODPRIV/system/priv-app/GKUIRecorder/GKUIRecorder.apk" ] \
      && [ ! -e "$MODPRIV/system/app/GKUIRecorder" ] \
      && [ -f "$MODPRIV/system/app/GKUICalendar/GKUICalendar.apk" ] \
-     && [ -f "$MODPRIV/system/etc/permissions/privapp-permissions-org.lineageos.recorder.dev.xml" ]; then
+     && [ -f "$MODPRIV/system/etc/permissions/privapp-permissions-io.github.gxbangsong.gkuirecorder.xml" ]; then
     ok "TEST 版 customize.sh 将 GKUIRecorder 装入 system/priv-app 并写入 privapp 白名单 XML"
   else
     bad "TEST 版 customize.sh 落盘结果不符(rc=$rc)"; printf '%s\n' "$out" | tail -15
@@ -1431,10 +1452,10 @@ PYS
   else
     bad "TEST 版 customize.sh 执行后缺少 \$MODPATH/system/priv-app/GKUIRecorder/GKUIRecorder.apk"
   fi
-  if [ -f "$MODPRIV/system/etc/permissions/privapp-permissions-org.lineageos.recorder.dev.xml" ]; then
-    ok "TEST 版 customize.sh 执行后存在 \$MODPATH/system/etc/permissions/privapp-permissions-org.lineageos.recorder.dev.xml"
+  if [ -f "$MODPRIV/system/etc/permissions/privapp-permissions-io.github.gxbangsong.gkuirecorder.xml" ]; then
+    ok "TEST 版 customize.sh 执行后存在 \$MODPATH/system/etc/permissions/privapp-permissions-io.github.gxbangsong.gkuirecorder.xml"
   else
-    bad "TEST 版 customize.sh 执行后缺少 \$MODPATH/system/etc/permissions/privapp-permissions-org.lineageos.recorder.dev.xml"
+    bad "TEST 版 customize.sh 执行后缺少 \$MODPATH/system/etc/permissions/privapp-permissions-io.github.gxbangsong.gkuirecorder.xml"
   fi
   if [ ! -e "$MODPRIV/system/app/GKUIRecorder" ]; then
     ok "TEST 版 customize.sh 执行后 \$MODPATH/system/app/GKUIRecorder 不存在(防止同一个包装两份)"
@@ -1616,7 +1637,7 @@ All Permissions:
   protectionLevel:dangerous|instant
 EOF
 cat > "$WORK/neg-pf.json" <<'EOF'
-{"app_id":"recorder","application_id":"org.lineageos.recorder.dev",
+{"app_id":"recorder","application_id":"io.github.gxbangsong.gkuirecorder",
  "requested_permissions":["android.permission.CAPTURE_AUDIO_OUTPUT","android.permission.POST_NOTIFICATIONS"],
  "declared_permissions":[]}
 EOF
@@ -1641,8 +1662,8 @@ if [ $rc -eq 0 ] && [ -f "$ZIP_PRIV_DEV" ] && [ ! -f "$ZIP_TEST_DEV" ] && [ -f "
 else
   bad "设备模式构建异常(rc=$rc)"; printf '%s\n' "$out" | tail -25
 fi
-if printf '%s' "$out" | grep -q 'recorder-priv 白名单来源：AndVM 虚拟机权限快照；真机行为未验证' \
-   && printf '%s' "$out" | grep -q '设备表 XML 与 v0.0.4 TEST 版逐字节一致'; then
+if grep -q 'recorder-priv 白名单来源：AndVM 虚拟机权限快照；真机行为未验证'  <<< "$out"\
+   && grep -q '设备表 XML 与 v0.0.4 TEST 版逐字节一致' <<< "$out"; then
   ok "构建日志明确打印白名单来源=AndVM 快照与 XML 逐字节一致结论"
 else
   bad "构建日志缺少白名单来源/逐字节一致标注"
@@ -1666,7 +1687,7 @@ fi
 if head -n 12 "$WORK/dist-device/PREFLIGHT-REPORT.md" | grep -q '特权变体白名单来源：AndVM 虚拟机权限快照；真机行为未验证' \
    && grep -q "ro.control_privapp_permissions=\`enforce\`" "$WORK/dist-device/PREFLIGHT-REPORT.md" \
    && grep -q '已在虚拟机环境（AndVM，Pixel 5 / OnePlus7TPro 配置）验证' "$WORK/dist-device/PREFLIGHT-REPORT.md" \
-   && grep -q '通话录音不会生效' "$WORK/dist-device/PREFLIGHT-REPORT.md"; then
+   && grep -q 'CAPTURE_AUDIO_OUTPUT' "$WORK/dist-device/PREFLIGHT-REPORT.md"; then
   ok "PREFLIGHT-REPORT.md 标注 AndVM enforce 与准确验证口径"
 else
   bad "PREFLIGHT-REPORT.md 来源/验证口径标注缺失"
@@ -1684,7 +1705,7 @@ else
 fi
 # 正式特权包内:zip 自带白名单 XML;落点逻辑经渲染后的 customize.sh 实跑验证
 # (zip 内 APK 在 apks/,由 customize.sh 在安装期移动到 priv-app / app)
-if unzip -l "$ZIP_PRIV_DEV" | grep -q 'system/etc/permissions/privapp-permissions-org.lineageos.recorder.dev.xml' \
+if unzip -l "$ZIP_PRIV_DEV" | grep -q 'system/etc/permissions/privapp-permissions-io.github.gxbangsong.gkuirecorder.xml' \
    && unzip -p "$ZIP_PRIV_DEV" customize.sh | grep -Fq 'RECORDER_SYSTEM_SUBDIR="priv-app"' \
    && unzip -p "$ZIP_PRIV_DEV" customize.sh | grep -Fq '[ "$DIR" = "GKUIRecorder" ] && SUBDIR="$RECORDER_SYSTEM_SUBDIR"' \
    && unzip -l "$ZIP_PRIV_DEV" | grep -q 'apks/GKUIRecorder.apk'; then
@@ -1702,22 +1723,22 @@ if [ $rc -eq 0 ] \
    && [ -f "$MODPRIV_DEV/system/priv-app/GKUIRecorder/GKUIRecorder.apk" ] \
    && [ ! -e "$MODPRIV_DEV/system/app/GKUIRecorder" ] \
    && [ -f "$MODPRIV_DEV/system/app/GKUICalendar/GKUICalendar.apk" ] \
-   && [ -f "$MODPRIV_DEV/system/etc/permissions/privapp-permissions-org.lineageos.recorder.dev.xml" ]; then
+   && [ -f "$MODPRIV_DEV/system/etc/permissions/privapp-permissions-io.github.gxbangsong.gkuirecorder.xml" ]; then
   ok "正式特权包 customize.sh 实跑:Recorder→priv-app、其余→app、白名单 XML 落盘"
 else
   bad "正式特权包 customize.sh 实跑落点异常(rc=$rc)"; printf '%s\n' "$out" | tail -15
 fi
 
 # 12d.5 XML 与 v0.0.4 TEST 版逐字节一致:同轮次源码模式构建产物 vs 设备模式产物
-XML_FROM_TEST="$(unzip -p "$ZIP_PRIV_TEST" system/etc/permissions/privapp-permissions-org.lineageos.recorder.dev.xml)"
-XML_FROM_DEV="$(unzip -p "$ZIP_PRIV_DEV" system/etc/permissions/privapp-permissions-org.lineageos.recorder.dev.xml)"
+XML_FROM_TEST="$(unzip -p "$ZIP_PRIV_TEST" system/etc/permissions/privapp-permissions-io.github.gxbangsong.gkuirecorder.xml)"
+XML_FROM_DEV="$(unzip -p "$ZIP_PRIV_DEV" system/etc/permissions/privapp-permissions-io.github.gxbangsong.gkuirecorder.xml)"
 if [ -n "$XML_FROM_TEST" ] && [ "$XML_FROM_TEST" = "$XML_FROM_DEV" ]; then
   ok "正式包白名单 XML 与 v0.0.4 TEST 版(源码表生成)逐字节相同"
 else
   bad "正式包 XML 与 TEST 版不一致"; printf '%s\n---\n%s\n' "$XML_FROM_TEST" "$XML_FROM_DEV"
 fi
 if [ "$(printf '%s' "$XML_FROM_DEV" | grep -c '<permission name=')" -eq 1 ] \
-   && printf '%s' "$XML_FROM_DEV" | grep -q 'android.permission.CAPTURE_AUDIO_OUTPUT'; then
+   && grep -q 'android.permission.CAPTURE_AUDIO_OUTPUT' <<< "$XML_FROM_DEV"; then
   ok "XML 内容只有 CAPTURE_AUDIO_OUTPUT 一项"
 else
   bad "XML 不是仅含 CAPTURE_AUDIO_OUTPUT"
@@ -1731,7 +1752,7 @@ cp "$REAL_DUMP" "$WORK/repo/device/framework-permissions.txt"
   printf '  protectionLevel:normal\n'
 } >> "$WORK/repo/device/framework-permissions.txt"
 out="$(run_build "$WORK/repo" "$WORK/apks" "$WORK/dist-conflict" 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q '冲突的 protectionLevel' \
+if [ $rc -ne 0 ] && grep -q '冲突的 protectionLevel'  <<< "$out"\
    && [ ! -f "$WORK/dist-conflict/GKUI-Pack-test-1-recorderpriv.zip" ]; then
   ok "设备表出现冲突保护级别时严格门禁 fail-closed 且不出特权包"
 else
@@ -1742,7 +1763,7 @@ rm -f "$WORK/repo/device/framework-permissions.txt"
 sed 's/^\(  protectionLevel:signature|privileged|role\)$/  protectionLevel:signature/' "$REAL_DUMP" \
   > "$WORK/repo/device/framework-permissions.txt"
 out="$(run_build "$WORK/repo" "$WORK/apks" "$WORK/dist-excluded" 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q '没有交集' \
+if [ $rc -ne 0 ] && grep -q '没有交集'  <<< "$out"\
    && [ ! -f "$WORK/dist-excluded/GKUI-Pack-test-1-recorderpriv.zip" ]; then
   ok "严格门禁下 Recorder 特权交集为空时停止构建(Recorder 被排除即停)"
 else
@@ -1847,12 +1868,12 @@ EOF
 out="$(run_build "$RUNTIME_REPO" "$RUNTIME_APKS" "$RUNTIME_DIST" 2>&1)"; rc=$?
 RUNTIME_ZIP="$RUNTIME_DIST/GKUI-Pack-test-1.zip"
 EXPECTED_RUNTIME_GRANTS="$(printf '%s\n' \
-  'ws.xsoh.etar.debug|android.permission.CAMERA|grant' \
-  'ws.xsoh.etar.debug|android.permission.RECORD_AUDIO|grant' \
-  'ws.xsoh.etar.debug|android.permission.ACCESS_FINE_LOCATION|grant' \
-  'ws.xsoh.etar.debug|android.permission.SCHEDULE_EXACT_ALARM|appops' \
-  'ws.xsoh.etar.debug|android.permission.ACCESS_BACKGROUND_LOCATION|grant' \
-  'org.lineageos.recorder.dev|android.permission.REQUEST_INSTALL_PACKAGES|appops')"
+  'io.github.gxbangsong.gkuicalendar|android.permission.CAMERA|grant' \
+  'io.github.gxbangsong.gkuicalendar|android.permission.RECORD_AUDIO|grant' \
+  'io.github.gxbangsong.gkuicalendar|android.permission.ACCESS_FINE_LOCATION|grant' \
+  'io.github.gxbangsong.gkuicalendar|android.permission.SCHEDULE_EXACT_ALARM|appops' \
+  'io.github.gxbangsong.gkuicalendar|android.permission.ACCESS_BACKGROUND_LOCATION|grant' \
+  'io.github.gxbangsong.gkuirecorder|android.permission.REQUEST_INSTALL_PACKAGES|appops')"
 if [ $rc -eq 0 ] && [ -f "$RUNTIME_ZIP" ] \
    && [ "$(unzip -p "$RUNTIME_ZIP" runtime-grants.list)" = "$EXPECTED_RUNTIME_GRANTS" ] \
    && [ "$(unzip -p "$RUNTIME_ZIP" appop-map.txt)" = "$(cat "$REPO_ROOT/scripts/appop-map.txt")" ] \
@@ -1873,7 +1894,7 @@ s=s.replace("      - android.permission.SCHEDULE_EXACT_ALARM\n", "      - androi
 open(p,"w",encoding="utf-8").write(s)
 PY_FILTER_CONFLICT
 out="$(cd "$RUNTIME_FILTER_CONFLICT" && bash build.sh --check 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'runtime_permissions_only 与 runtime_permissions_exclude 互斥'; then
+if [ $rc -ne 0 ] && grep -q 'runtime_permissions_only 与 runtime_permissions_exclude 互斥' <<< "$out"; then
   ok "runtime_permissions_only 与 runtime_permissions_exclude 同时设置时拒绝构建"
 else
   bad "runtime permission 互斥过滤器未 fail-closed(rc=$rc)"; printf '%s\n' "$out" | tail -12
@@ -1896,8 +1917,8 @@ PY_NORMAL_FILTER
 out="$(run_build "$NON_DANGEROUS_REPO" "$RUNTIME_APKS" "$WORK/dist-runtime-nondangerous" 2>&1)"; rc=$?
 NON_DANGEROUS_ZIP="$WORK/dist-runtime-nondangerous/GKUI-Pack-test-1.zip"
 if [ $rc -eq 0 ] && [ -f "$NON_DANGEROUS_ZIP" ] \
-   && [ "$(unzip -p "$NON_DANGEROUS_ZIP" runtime-grants.list)" = "org.lineageos.recorder.dev|android.permission.REQUEST_INSTALL_PACKAGES|appops" ] \
-   && ! printf '%s' "$out" | grep -q 'android.permission.INTERNET|grant'; then
+   && [ "$(unzip -p "$NON_DANGEROUS_ZIP" runtime-grants.list)" = "io.github.gxbangsong.gkuirecorder|android.permission.REQUEST_INSTALL_PACKAGES|appops" ] \
+   && ! grep -q 'android.permission.INTERNET|grant' <<< "$out"; then
   ok "normal 权限未列入 runtime-grants.list(pm grant 默认 fail-closed)"
 else
   bad "normal 权限被错误纳入 runtime grants(rc=$rc)"; printf '%s\n' "$out" | tail -12
@@ -1932,7 +1953,7 @@ case "${1:-}" in
   path)
     case "${2:-}" in
       org.lineageos.etar) echo 'package:/product/app/Etar/Etar.apk' ;;
-      ws.xsoh.etar.debug) echo 'package:/system/app/GKUICalendar/GKUICalendar.apk' ;;
+      io.github.gxbangsong.gkuicalendar) echo 'package:/system/app/GKUICalendar/GKUICalendar.apk' ;;
     esac
     exit 0
     ;;
@@ -1986,15 +2007,15 @@ run_grant_service() {
 : > "$GRANT_TEST/pm-calls"
 FAKE_PM_FAIL_GRANT=android.permission.CAMERA run_grant_service
 _disable_line="$(grep -nFx 'disable-user --user 0 org.lineageos.etar' "$GRANT_TEST/pm-calls" | cut -d: -f1)"
-_fine_line="$(grep -nFx 'grant ws.xsoh.etar.debug android.permission.ACCESS_FINE_LOCATION' "$GRANT_TEST/pm-calls" | cut -d: -f1)"
-_background_line="$(grep -nFx 'grant ws.xsoh.etar.debug android.permission.ACCESS_BACKGROUND_LOCATION' "$GRANT_TEST/pm-calls" | cut -d: -f1)"
+_fine_line="$(grep -nFx 'grant io.github.gxbangsong.gkuicalendar android.permission.ACCESS_FINE_LOCATION' "$GRANT_TEST/pm-calls" | cut -d: -f1)"
+_background_line="$(grep -nFx 'grant io.github.gxbangsong.gkuicalendar android.permission.ACCESS_BACKGROUND_LOCATION' "$GRANT_TEST/pm-calls" | cut -d: -f1)"
 if [ -n "$_disable_line" ] && [ -n "$_fine_line" ] && [ -n "$_background_line" ] \
    && [ "$_disable_line" -lt "$_fine_line" ] && [ "$_fine_line" -lt "$_background_line" ] \
-   && grep -Fqx 'appops set ws.xsoh.etar.debug SCHEDULE_EXACT_ALARM allow' "$GRANT_TEST/pm-calls" \
-   && grep -q 'package=ws.xsoh.etar.debug permission=android.permission.CAMERA method=grant rc=7 stderr=forced pm grant failure for android.permission.CAMERA' "$GRANT_MOD/grant.log" \
-   && grep -q 'package=ws.xsoh.etar.debug permission=android.permission.ACCESS_FINE_LOCATION method=grant rc=0' "$GRANT_MOD/grant.log" \
+   && grep -Fqx 'appops set io.github.gxbangsong.gkuicalendar SCHEDULE_EXACT_ALARM allow' "$GRANT_TEST/pm-calls" \
+   && grep -q 'package=io.github.gxbangsong.gkuicalendar permission=android.permission.CAMERA method=grant rc=7 stderr=forced pm grant failure for android.permission.CAMERA' "$GRANT_MOD/grant.log" \
+   && grep -q 'package=io.github.gxbangsong.gkuicalendar permission=android.permission.ACCESS_FINE_LOCATION method=grant rc=0' "$GRANT_MOD/grant.log" \
    && grep -q 'method=appops rc=0' "$GRANT_MOD/grant.log" \
-   && [ ! -e "$GRANT_MOD/granted/ws.xsoh.etar.debug.90000" ] \
+   && [ ! -e "$GRANT_MOD/granted/io.github.gxbangsong.gkuicalendar.90000" ] \
    && grep -q 'no-auto-grant marker: absent (runtime grants default-on)' "$GRANT_MOD/GKUI-diag.txt"; then
   ok "默认授权先于诊断执行；失败记录 rc/stderr 后继续，AppOps 与 location 依赖顺序正确"
 else
@@ -2003,7 +2024,7 @@ fi
 
 : > "$GRANT_TEST/pm-calls"
 FAKE_PM_FAIL_GRANT= run_grant_service
-if [ -f "$GRANT_MOD/granted/ws.xsoh.etar.debug.90000" ] \
+if [ -f "$GRANT_MOD/granted/io.github.gxbangsong.gkuicalendar.90000" ] \
    && grep -q 'permission=android.permission.CAMERA method=grant rc=0' "$GRANT_MOD/grant.log" \
    && grep -q 'runtime grant marker status by package/version:' "$GRANT_MOD/GKUI-diag.txt"; then
   ok "同一 versionCode 的全部授权成功后持久化 granted/<pkg>.<versionCode> marker"
@@ -2019,7 +2040,7 @@ else
 fi
 : > "$GRANT_TEST/pm-calls"
 FAKE_VERSION_CODE=90001 run_grant_service
-if [ -f "$GRANT_MOD/granted/ws.xsoh.etar.debug.90001" ] \
+if [ -f "$GRANT_MOD/granted/io.github.gxbangsong.gkuicalendar.90001" ] \
    && grep -qE '^(grant |appops set )' "$GRANT_TEST/pm-calls"; then
   ok "应用 versionCode 改变后允许一次新的授权尝试并创建新 marker"
 else
@@ -2029,7 +2050,7 @@ touch "$GRANT_MOD/no-auto-grant"
 : > "$GRANT_TEST/pm-calls"
 FAKE_VERSION_CODE=90002 run_grant_service
 if ! grep -qE '^(grant |appops set )' "$GRANT_TEST/pm-calls" \
-   && [ ! -e "$GRANT_MOD/granted/ws.xsoh.etar.debug.90002" ] \
+   && [ ! -e "$GRANT_MOD/granted/io.github.gxbangsong.gkuicalendar.90002" ] \
    && grep -q 'no-auto-grant marker: present (runtime grants skipped)' "$GRANT_MOD/GKUI-diag.txt" \
    && grep -q '^disable-user --user 0 org.lineageos.etar$' "$GRANT_TEST/pm-calls"; then
   ok "no-auto-grant 存在时完全跳过授权，但继续执行 stock 切换与诊断"
@@ -2069,7 +2090,7 @@ cat > "$DIAG_TEST/bin/pm" <<'STUB'
 case "${1:-}" in
   list)
     case "${2:-}:${3:-}" in
-      packages:-d) printf 'package:org.lineageos.glimpse.dev\n' ;;
+      packages:-d) printf 'package:io.github.gxbangsong.gkuiphotos\n' ;;
       packages:-s) printf 'package:com.android.deskclock\n' ;;
       permissions) printf '+ permission:android.permission.CAPTURE_AUDIO_OUTPUT\n  protectionLevel:signature|privileged|role\n' ;;
     esac
@@ -2083,15 +2104,15 @@ cat > "$DIAG_TEST/bin/dumpsys" <<'STUB'
 #!/usr/bin/env bash
 if [ "${2:-}" = "" ]; then
   echo "Renamed packages:"
-  echo "  com.android.deskclock -> com.android.deskclock.dev"
+  echo "  com.android.deskclock -> io.github.gxbangsong.gkuiclock"
   echo
   exit 0
 fi
 cat <<EOF
 Packages:
-  Package [${2:-org.lineageos.recorder.dev}] (12345):
-    realName=${2:-org.lineageos.recorder.dev}
-    codePath=/system/app/${2:-org.lineageos.recorder.dev}
+  Package [${2:-io.github.gxbangsong.gkuirecorder}] (12345):
+    realName=${2:-io.github.gxbangsong.gkuirecorder}
+    codePath=/system/app/${2:-io.github.gxbangsong.gkuirecorder}
     versionCode=90000 targetSdk=36
     flags=[ SYSTEM ]
     User 0: installed=true hidden=false enabled=0
@@ -2104,18 +2125,18 @@ Packages:
     runtime permissions:
       android.permission.RECORD_AUDIO: granted=true, flags=[ USER_SENSITIVE_WHEN_GRANTED ]
     declared permissions:
-      ${2:-org.lineageos.recorder.dev}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION: prot=signature, INSTALLED
+      ${2:-io.github.gxbangsong.gkuirecorder}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION: prot=signature, INSTALLED
     other section:
       should_not_appear
 EOF
 STUB
 cat > "$DIAG_TEST/bin/cmd" <<'STUB'
 #!/usr/bin/env bash
-printf 'ws.xsoh.etar.debug/.ui.MainActivity\ncom.android.deskclock/.DeskClock\n'
+printf 'io.github.gxbangsong.gkuicalendar/.ui.MainActivity\ncom.android.deskclock/.DeskClock\n'
 STUB
 cat > "$DIAG_TEST/bin/logcat" <<'STUB'
 #!/usr/bin/env bash
-echo "10-12 08:00:00.000  1000  1000 I PackageManager: privapp permissions ok for org.lineageos.recorder.dev"
+echo "10-12 08:00:00.000  1000  1000 I PackageManager: privapp permissions ok for io.github.gxbangsong.gkuirecorder"
 echo "10-12 08:00:01.000  1000  1000 D UnrelatedTag: should be filtered out"
 STUB
 chmod +x "$DIAG_TEST/bin/getprop" "$DIAG_TEST/bin/pm" "$DIAG_TEST/bin/dumpsys" "$DIAG_TEST/bin/cmd" "$DIAG_TEST/bin/logcat"
@@ -2160,14 +2181,14 @@ if grep -qF -e '--- [6] dumpsys package (' "$DIAG_TEST/mod/GKUI-diag.txt" \
    && grep -qF -e '--- [9] Relevant launcher activities (package lists are dynamic) ---' "$DIAG_TEST/mod/GKUI-diag.txt" \
    && grep -qF -e '--- [10] Module mount tree ---' "$DIAG_TEST/mod/GKUI-diag.txt" \
    && grep -qF -e '--- [11] Module-related mount lines ---' "$DIAG_TEST/mod/GKUI-diag.txt" \
-   && grep -q 'com.android.deskclock -> com.android.deskclock.dev' "$DIAG_TEST/mod/GKUI-diag.txt" \
+   && grep -q 'com.android.deskclock -> io.github.gxbangsong.gkuiclock' "$DIAG_TEST/mod/GKUI-diag.txt" \
    && grep -q 'pm list packages -d:' "$DIAG_TEST/mod/GKUI-diag.txt" \
    && grep -q 'gkui-packages.list marker:' "$DIAG_TEST/mod/GKUI-diag.txt" \
    && grep -q 'stock-gkui-map.list marker:' "$DIAG_TEST/mod/GKUI-diag.txt" \
    && grep -q 'no-auto-grant marker: absent (runtime grants default-on)' "$DIAG_TEST/mod/GKUI-diag.txt" \
    && grep -q 'runtime grant marker status by package/version:' "$DIAG_TEST/mod/GKUI-diag.txt" \
    && grep -q 'grant.log:' "$DIAG_TEST/mod/GKUI-diag.txt" \
-   && grep -q 'ws.xsoh.etar.debug/.ui.MainActivity' "$DIAG_TEST/mod/GKUI-diag.txt" \
+   && grep -q 'io.github.gxbangsong.gkuicalendar/.ui.MainActivity' "$DIAG_TEST/mod/GKUI-diag.txt" \
    && grep -q 'system/app/GKUICalendar' "$DIAG_TEST/mod/GKUI-diag.txt"; then
   ok "诊断报告保留旧节并包含 renamed/disabled/system/launcher/mount/list/marker 新节"
 else
@@ -2178,7 +2199,7 @@ diag_missing=""
 for pkg in $DIAG_GKUI_PKGS $DIAG_STOCK_PKGS; do
   n="$(grep -c "^\[$pkg\]\$" "$DIAG_TEST/mod/GKUI-diag.txt" || true)"
   expected_n=3
-  case "$pkg" in ws.xsoh.etar.debug|com.android.deskclock) expected_n=4 ;; esac
+  case "$pkg" in io.github.gxbangsong.gkuicalendar|com.android.deskclock) expected_n=4 ;; esac
   [ "$n" -eq "$expected_n" ] || diag_missing="$diag_missing $pkg($n)"
 done
 if [ -z "$diag_missing" ]; then
@@ -2274,17 +2295,17 @@ case "${1:-}" in
     if [ "${FAKE_PM_STOCK_GKUI_PATH:-0}" = 1 ]; then
       case "$pkg" in
         com.android.deskclock) echo 'package:/system/app/GKUIClock/GKUIClock.apk'; exit 0 ;;
-        com.android.deskclock.dev) echo 'package:/system/stub/com.android.deskclock.dev.apk'; exit 0 ;;
+        io.github.gxbangsong.gkuiclock) echo 'package:/system/stub/io.github.gxbangsong.gkuiclock.apk'; exit 0 ;;
       esac
     fi
     if [ "${FAKE_PM_SPLIT_CLOCK:-0}" = 1 ]; then
       case "$pkg" in
         com.android.deskclock) echo 'package:/product/app/DeskClock/DeskClock.apk'; exit 0 ;;
-        com.android.deskclock.dev) echo 'package:/system/app/GKUIClock/GKUIClock.apk'; exit 0 ;;
+        io.github.gxbangsong.gkuiclock) echo 'package:/system/app/GKUIClock/GKUIClock.apk'; exit 0 ;;
       esac
     else
       case "$pkg" in
-        com.android.deskclock|com.android.deskclock.dev) echo 'package:/system/app/GKUIClock/GKUIClock.apk'; exit 0 ;;
+        com.android.deskclock|io.github.gxbangsong.gkuiclock) echo 'package:/system/app/GKUIClock/GKUIClock.apk'; exit 0 ;;
       esac
     fi
     printf 'package:/system/stub/%s.apk\n' "$pkg"
@@ -2362,7 +2383,7 @@ org.lineageos.recorder" ] \
 else
   bad "stock-disabled.list 添加/去重或失败日志异常"; cat "$STOCK_TOGGLE_MOD/stock-disabled.list" 2>/dev/null
 fi
-if grep -q 'package=com.android.deskclock action=MERGED: resolves to com.android.deskclock.dev APK; skip disable rc=0' "$STOCK_TOGGLE_MOD/stock-toggle.log" \
+if grep -q 'package=com.android.deskclock action=MERGED: resolves to io.github.gxbangsong.gkuiclock APK; skip disable rc=0' "$STOCK_TOGGLE_MOD/stock-toggle.log" \
    && ! grep -Fqx 'com.android.deskclock' "$STOCK_TOGGLE_MOD/stock-disabled.list"; then
   ok "同路径 DeskClock 被记录为 MERGED,不执行 disable 且不进入恢复跟踪清单"
 else
@@ -2392,13 +2413,13 @@ else
   ok "service.sh 不向 pm list packages 传入变量过滤器"
 fi
 for order in forward reverse; do
-  printf '%s\n' com.android.deskclock com.android.deskclock.dev > "$STOCK_TOGGLE/enabled.list"
+  printf '%s\n' com.android.deskclock io.github.gxbangsong.gkuiclock > "$STOCK_TOGGLE/enabled.list"
   : > "$STOCK_TOGGLE/disabled.list"
   : > "$STOCK_TOGGLE_MOD/stock-disabled.list"
   : > "$STOCK_TOGGLE/pm-calls"
   FAKE_PM_SPLIT_CLOCK=1 FAKE_PM_RANDOM_ORDER="$order" run_stock_toggle_service "" ""
   if [ "$(grep -Fc 'disable-user --user 0 com.android.deskclock' "$STOCK_TOGGLE/pm-calls" || true)" -eq 1 ] \
-     && ! grep -Fqx 'disable-user --user 0 com.android.deskclock.dev' "$STOCK_TOGGLE/pm-calls" \
+     && ! grep -Fqx 'disable-user --user 0 io.github.gxbangsong.gkuiclock' "$STOCK_TOGGLE/pm-calls" \
      && ! grep -Eq '^list packages -e .+' "$STOCK_TOGGLE/pm-calls"; then
     ok "enabled 包列表 $order 顺序下仅精确停用 stock 名称,从不停用 GKUI 后缀包"
   else
@@ -2423,15 +2444,15 @@ fi
 unset FAKE_PM_EMPTY_PATH
 
 # 旧模块若禁用了 GKUI 包,新 service 必须先以精确 package 行自愈。
-printf '%s\n' com.android.deskclock.dev.fake com.android.deskclock.dev > "$STOCK_TOGGLE/disabled.list"
+printf '%s\n' io.github.gxbangsong.gkuiclock.fake io.github.gxbangsong.gkuiclock > "$STOCK_TOGGLE/disabled.list"
 : > "$STOCK_TOGGLE/enabled.list"
 : > "$STOCK_TOGGLE_MOD/stock-disabled.list"
 : > "$STOCK_TOGGLE/pm-calls"
 run_stock_toggle_service "" ""
-if grep -Fqx 'enable --user 0 com.android.deskclock.dev' "$STOCK_TOGGLE/pm-calls" \
-   && [ "$(grep -Fc 'package=com.android.deskclock.dev action=SELF-HEAL GKUI-disabled rc=0' "$STOCK_TOGGLE_MOD/stock-toggle.log" || true)" -eq 1 ] \
-   && ! grep -Fqx 'com.android.deskclock.dev' "$STOCK_TOGGLE/disabled.list" \
-   && ! grep -Fqx 'enable --user 0 com.android.deskclock.dev.fake' "$STOCK_TOGGLE/pm-calls"; then
+if grep -Fqx 'enable --user 0 io.github.gxbangsong.gkuiclock' "$STOCK_TOGGLE/pm-calls" \
+   && [ "$(grep -Fc 'package=io.github.gxbangsong.gkuiclock action=SELF-HEAL GKUI-disabled rc=0' "$STOCK_TOGGLE_MOD/stock-toggle.log" || true)" -eq 1 ] \
+   && ! grep -Fqx 'io.github.gxbangsong.gkuiclock' "$STOCK_TOGGLE/disabled.list" \
+   && ! grep -Fqx 'enable --user 0 io.github.gxbangsong.gkuiclock.fake' "$STOCK_TOGGLE/pm-calls"; then
   ok "disabled GKUI package 在停用 stock 前按精确匹配自愈"
 else
   bad "GKUI disabled self-heal 未执行或非精确匹配"
@@ -2515,8 +2536,8 @@ for _variant in normal priv; do
   unzip -q "$_zip" -d "$_mod"
   out="$(env PATH="$NOGE_BIN" MODPATH="$_mod" /bin/sh "$_mod/customize.sh" 2>&1)"; rc=$?
   if [ $rc -eq 0 ] && [ ! -e "$_mod/keep-stock" ] \
-     && printf '%s' "$out" | grep -q 'getevent 不存在' \
-     && printf '%s' "$out" | grep -q '当前选择:默认停用 stock' \
+     && grep -q 'getevent 不存在'  <<< "$out"\
+     && grep -q '当前选择:默认停用 stock'  <<< "$out"\
      && [ -s "$_mod/install.log" ] && grep -q 'getevent 不存在' "$_mod/install.log"; then
     ok "$_variant customize.sh 在 getevent 缺失时正常降级、未创建 keep-stock 且镜像 install.log"
   else
@@ -2556,7 +2577,7 @@ for pkg in $DIAG_STOCK_PKGS; do
   fi
 done
 if [ "$restore_names_ok" -eq 1 ] \
-   && printf '%s' "$out" | grep -q '跳过 MERGED stock 包恢复记录: com.android.deskclock'; then
+   && grep -q '跳过 MERGED stock 包恢复记录: com.android.deskclock' <<< "$out"; then
   ok "service.d 恢复脚本跳过 MERGED clock,并内联其余 stock 包(重复项去重)"
 else
   bad "service.d 恢复脚本未排除 merged package 或遗漏其他包"

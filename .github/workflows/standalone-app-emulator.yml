@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [26, 36]
+        api: [31, 36]
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -31,7 +31,7 @@ jobs:
       - name: Install emulator and build tools
         run: |
           sdkmanager "emulator" "platform-tools" "platforms;android-${{ matrix.api }}" \
-            "build-tools;36.0.0" "system-images;android-${{ matrix.api }};default;x86_64"
+            "build-tools;36.0.0" "system-images;android-${{ matrix.api }};google_apis;x86_64"
 
       - name: Download APKs, inspect metadata, and install on emulator
         env:

@@ -5,7 +5,7 @@ set -euo pipefail
 
 API_LEVEL="${1:?usage: gha-emulator-probe.sh <API-level>}"
 case "$API_LEVEL" in
-  26|36) ;;
+  31|36) ;;
   *) printf 'Unsupported probe API level: %s\n' "$API_LEVEL" >&2; exit 2 ;;
 esac
 
@@ -75,7 +75,7 @@ if [ -e /dev/kvm ]; then
 fi
 mkdir -p "$ANDROID_AVD_HOME"
 printf 'no\n' | "$AVDMANAGER" create avd --force --name "$AVD_NAME" \
-  --package "system-images;android-${API_LEVEL};default;x86_64" > "$RUNNER_TEMP/avd-create.log" 2>&1 || {
+  --package "system-images;android-${API_LEVEL};google_apis;x86_64" > "$RUNNER_TEMP/avd-create.log" 2>&1 || {
   cat "$RUNNER_TEMP/avd-create.log" >&2
   exit 1
 }
@@ -115,12 +115,37 @@ printf '|---|---|---|---:|---:|---|---|\n' >> "$REPORT"
 
 while IFS='|' read -r app repo tag asset sha expected stock <&3; do
   [ -n "$app" ] || continue
-  gh release download "$tag" --repo "gx-bangsong/$repo" --pattern "$asset" --dir "$APK_DIR"
+  download_log="$RUNNER_TEMP/release-download-$app.log"
+  download_ok=no
+  for attempt in 1 2 3; do
+    if gh release download "$tag" --repo "gx-bangsong/$repo" --pattern "$asset" --dir "$APK_DIR" >"$download_log" 2>&1; then
+      download_ok=yes
+      break
+    fi
+    sleep "$attempt"
+  done
+  if [ "$download_ok" != yes ]; then
+    safe_annotation error "Release asset download" "app=$app repo=$repo tag=$tag asset=$asset failed after 3 attempts"
+    while IFS= read -r line; do safe_annotation notice "Release download error $app" "$line"; done < "$download_log"
+    exit 1
+  fi
   apk="$APK_DIR/$asset"
-  printf '%s  %s\n' "$sha" "$apk" | sha256sum --check
-  badging="$("$AAPT" dump badging "$apk")"
-  xmltree="$("$AAPT" dump xmltree "$apk" AndroidManifest.xml)"
-  certs="$("$APKSIGNER" verify --print-certs "$apk")"
+  if ! printf '%s  %s\n' "$sha" "$apk" | sha256sum --check >"$RUNNER_TEMP/hash-$app.log" 2>&1; then
+    safe_annotation error "APK asset digest" "API $API_LEVEL app=$app expectedSHA256=$sha result=$(cat "$RUNNER_TEMP/hash-$app.log")"
+    exit 1
+  fi
+  badging="$("$AAPT" dump badging "$apk")" || {
+    safe_annotation error "APK metadata" "API $API_LEVEL app=$app aapt dump badging failed"
+    exit 1
+  }
+  xmltree="$("$AAPT" dump xmltree "$apk" AndroidManifest.xml)" || {
+    safe_annotation error "APK manifest" "API $API_LEVEL app=$app aapt dump xmltree failed"
+    exit 1
+  }
+  certs="$("$APKSIGNER" verify --print-certs "$apk")" || {
+    safe_annotation error "APK signature" "API $API_LEVEL app=$app apksigner verification failed"
+    exit 1
+  }
   metadata="$(python3 - "$badging" "$certs" <<'PY'
 import re, sys
 badging, certs = sys.argv[1:]
@@ -137,8 +162,12 @@ print("|".join((package.group(1), package.group(2), package.group(3),
 PY
   )"
   IFS='|' read -r package version_code version_name min_sdk target_sdk signer_sha <<< "$metadata"
-  if [ "$package" != "$expected" ]; then
+  if [ "$expected" != auto ] && [ "$package" != "$expected" ]; then
     printf 'Expected %s for %s, got %s\n' "$expected" "$app" "$package" >&2
+    exit 1
+  fi
+  if [ "$package" = "$stock" ]; then
+    printf '%s resolves to stock package %s, not an independent standalone package\n' "$app" "$stock" >&2
     exit 1
   fi
   if printf '%s\n' "$xmltree" | grep -q 'android:sharedUserId'; then
@@ -174,17 +203,32 @@ advisory = {
 print(",".join(sorted(requested & advisory)) or "none")
 PY
   )"
-  install_log="$("$ADB" install -r "$apk" 2>&1)" || {
-    printf '%s\n' "$install_log" >&2
-    exit 1
-  }
-  "$ADB" shell pm path "$package" | tr -d '\r' | grep -Fq 'package:/data/app/'
-  printf '| %s | %s | `%s` | %s (`%s`) | %s / %s | `%s` | PASS (stock %s) |\n' \
+  install_result=PASS
+  if [ "$API_LEVEL" -lt "$min_sdk" ]; then
+    install_result="SKIP_MIN_SDK_$min_sdk"
+  else
+    install_log="$("$ADB" install -r "$apk" 2>&1)" || {
+      safe_annotation error "APK install failed" "API $API_LEVEL app=$app package=$package minSDK=$min_sdk installResult=$install_log"
+      printf '%s\n' "$install_log" >&2
+      exit 1
+    }
+    package_path="$("$ADB" shell pm path "$package" 2>&1 | tr -d '\r')"
+    printf '%s\n' "$package_path" | grep -Fq 'package:/data/app/' || {
+      safe_annotation error "APK install path" "API $API_LEVEL app=$app package=$package pmPath=$package_path"
+      exit 1
+    }
+  fi
+  printf '| %s | %s | `%s` | %s (`%s`) | %s / %s | `%s` | %s (stock %s) |\n' \
     "$app" "$tag" "$package" "$version_code" "$version_name" \
-    "$min_sdk" "$target_sdk" "$signer_sha" "$stock_present" >> "$REPORT"
+    "$min_sdk" "$target_sdk" "$signer_sha" "$install_result" "$stock_present" >> "$REPORT"
   safe_annotation notice "APK install probe" \
-    "API $API_LEVEL app=$app package=$package versionCode=$version_code versionName=$version_name minSDK=$min_sdk targetSDK=$target_sdk signerSHA256=$signer_sha stock=$stock_present priorVersion=$prior_version privilegedHits=$privileged_hits install=PASS"
+    "API $API_LEVEL app=$app package=$package versionCode=$version_code versionName=$version_name minSDK=$min_sdk targetSDK=$target_sdk signerSHA256=$signer_sha stock=$stock_present priorVersion=$prior_version privilegedHits=$privileged_hits install=$install_result"
 done 3<<'APPS'
+calendar|GKUICalendar|v20261217.7742|GKUICalendar-standalone-20261217.7742.apk|efbbb5c7914fa98e07398de51d8fc1c08d1ab5e41b4e96351ba8e9da995d5d7f|auto|org.lineageos.etar
+gallery|GKUIPhotos|v20261210.709|Glimpse-standalone-20261210.709.apk|3953d81bbde47452597fc79742e0e67fb012204ef094b7a65eb5731c5efbcd84|auto|org.lineageos.glimpse
+calculator|GKUICalculator|v20261215.2426|ExactCalculator-standalone-20261215.2426.apk|4aa19bbdb72129aa9b6f2e94e7fe576b456772290e800b1dd3ed72438db313f2|auto|com.android.calculator2
+clock|android_packages_apps_DeskClock|v20261209.11533|DeskClock-standalone-20261209.11533.apk|d229c68b082b016502a3f0a1eea568db8b10a953b2451ecc3051b29081a0f049|auto|com.android.deskclock
+recorder|GKUIRecorder|v20261206.505|Recorder-standalone-20261206.505.apk|3e458adb4da88d3d82d2e4d0240bca9a78ad0dbd14b8f1ed65484f03280b9207|auto|org.lineageos.recorder
 dialer|GKUIDialer|v23.10|release-dialer-23.10.apk|63d5b06299ab84d8994000681b28766201a9cc875915901664014da2fff8da88|com.gkui.dialer|com.android.dialer
 contacts|GKUIContacts|v1.7.41|release-contacts-1.7.41.apk|9abab65880bcb48238c5ea5993f5461af8b9a7733537d3500e2b54bb58669558|com.gkui.contacts|com.android.contacts
 sms|GKUIMessage|v1.0.46|release-sms-1.0.46.apk|eb9b47e7bd98436e03123448a47fc8d719d216c8d3f64d4d0d0d18064ecb80b4|com.gkui.messaging|com.android.messaging

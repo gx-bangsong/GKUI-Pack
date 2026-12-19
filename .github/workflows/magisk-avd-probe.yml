@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - arena/4afb6c74-gkui-pack
+      - arena/05649622-gkui-pack
     paths:
       - .github/workflows/magisk-avd-probe.yml
       - scripts/gha-magisk-avd-probe.sh
@@ -25,7 +25,7 @@ permissions:
   contents: read
 
 jobs:
-  api-26:
+  api-31:
     name: Patch Magisk AVD, flash GKUI-Pack module, and verify after reboot
     runs-on: ubuntu-latest
     timeout-minutes: 50
@@ -37,8 +37,8 @@ jobs:
 
       - name: Install emulator packages
         run: |
-          sdkmanager "emulator" "platform-tools" "platforms;android-26" \
-            "build-tools;36.0.0" "system-images;android-26;default;x86_64"
+          sdkmanager "emulator" "platform-tools" "platforms;android-31" \
+            "build-tools;36.0.0" "system-images;android-31;google_apis;x86_64"
 
       - name: Patch AVD, build real module, install with Magisk, and verify reboot
         env:
@@ -50,20 +50,21 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: magisk-gkui-module-api-26-probe
+          name: magisk-gkui-module-api-31-probe
           path: |
-            ${{ runner.temp }}/magisk-avd-api-26.md
-            ${{ runner.temp }}/gkui-module-api-26.md
+            ${{ runner.temp }}/magisk-avd-api-31.md
+            ${{ runner.temp }}/gkui-module-api-31.md
             ${{ runner.temp }}/gkui-module-build.log
             ${{ runner.temp }}/gkui-module-install.log
-            ${{ runner.temp }}/magisk-manager-launch-api26.log
-            ${{ runner.temp }}/magisk-avd-runtime-setup-api26.log
-            ${{ runner.temp }}/adb-root-api26.log
-            ${{ runner.temp }}/gkui-module-state-api26.log
-            ${{ runner.temp }}/gkui-module-preboot-state-api26.log
+            ${{ runner.temp }}/magisk-manager-launch-api31.log
+            ${{ runner.temp }}/magisk-avd-runtime-setup-api31.log
+            ${{ runner.temp }}/magisk-runtime-push-api31.log
+            ${{ runner.temp }}/adb-root-api31.log
+            ${{ runner.temp }}/gkui-module-state-api31.log
+            ${{ runner.temp }}/gkui-module-preboot-state-api31.log
             ${{ runner.temp }}/gkui-module-probe-console.log
-            ${{ runner.temp }}/magisk-emulator-api-26.log
-            ${{ runner.temp }}/magisk-patch-api-26.log
+            ${{ runner.temp }}/magisk-emulator-api-31.log
+            ${{ runner.temp }}/magisk-patch-api-31.log
             ${{ runner.temp }}/avd-create.log
             ${{ runner.temp }}/ramdisk.original.img
             ${{ runner.temp }}/ramdisk.patched.img
