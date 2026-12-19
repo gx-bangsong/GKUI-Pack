@@ -104,7 +104,20 @@ jobs:
           echo "python3  = $(python3 --version)"
 
       - name: 运行 tests/test_build.sh
-        run: bash tests/test_build.sh
+        run: |
+          set +e
+          log="$RUNNER_TEMP/test-build.log"
+          bash tests/test_build.sh >"$log" 2>&1
+          rc=$?
+          if [ "$rc" -eq 0 ]; then
+            tail -n 30 "$log"
+            exit 0
+          fi
+          while IFS= read -r failure; do
+            echo "::error title=Offline test failure::$failure"
+          done < <(grep -F '✘' "$log" || true)
+          tail -n 120 "$log"
+          exit "$rc"
 
   acceptance:
     name: 硬约束验收项

@@ -217,8 +217,15 @@ print("Extracted Magisk AVD runtime binaries for", abi)
 PY
 chmod 0755 "$RUNTIME_DIR"/*
 mapfile -t RUNTIME_FILES < <(find "$RUNTIME_DIR" -maxdepth 1 -type f -print | sort)
-"$ADB" push "${RUNTIME_FILES[@]}" /data/local/tmp/ >/dev/null
-"$ADB" push "$MAGISK_APK" /data/local/tmp/magisk.apk >/dev/null
+RUNTIME_PUSH_LOG="$RUNNER_TEMP/magisk-runtime-push-api31.log"
+if ! "$ADB" push "${RUNTIME_FILES[@]}" /data/local/tmp/ >"$RUNTIME_PUSH_LOG" 2>&1; then
+  while IFS= read -r line; do annotate error "Magisk runtime push" "$line"; done < "$RUNTIME_PUSH_LOG"
+  fail 'adb could not push official Magisk runtime files to /data/local/tmp'
+fi
+if ! "$ADB" push "$MAGISK_APK" /data/local/tmp/magisk.apk >"$RUNTIME_PUSH_LOG" 2>&1; then
+  while IFS= read -r line; do annotate error "Magisk APK push" "$line"; done < "$RUNTIME_PUSH_LOG"
+  fail 'adb could not push the verified Magisk APK to /data/local/tmp'
+fi
 if ! timeout 180 "$ADB" shell sh /data/local/tmp/avd_setup.sh > "$MAGISK_SETUP_LOG" 2>&1; then
   tail -n 120 "$MAGISK_SETUP_LOG" >&2 || true
   fail 'official Magisk scripts/avd_setup.sh failed to initialize the module runtime'

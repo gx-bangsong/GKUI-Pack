@@ -58,6 +58,7 @@ jobs:
             ${{ runner.temp }}/gkui-module-install.log
             ${{ runner.temp }}/magisk-manager-launch-api31.log
             ${{ runner.temp }}/magisk-avd-runtime-setup-api31.log
+            ${{ runner.temp }}/magisk-runtime-push-api31.log
             ${{ runner.temp }}/adb-root-api31.log
             ${{ runner.temp }}/gkui-module-state-api31.log
             ${{ runner.temp }}/gkui-module-preboot-state-api31.log
