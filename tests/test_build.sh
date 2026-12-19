@@ -619,8 +619,8 @@ ZIP_PRIV="$WORK/dist-priv/GKUI-Pack-test-1.zip"
 if [ $rc -eq 0 ] && [ -f "$ZIP_PRIV" ]; then ok "存在 privileged 应用时构建仍成功(该应用被排除)"; else bad "构建失败(rc=$rc)"; printf '%s\n' "$out" | tail -20; fi
 if printf '%s' "$out" | grep -q '不适合模块化'; then ok "明确提示该应用不适合模块化,仅走 adb install"; else bad "缺少不适合模块化的提示"; fi
 if [ -f "$ZIP_PRIV" ]; then
-  if unzip -l "$ZIP_PRIV" | grep -q 'apks/GKUIClock.apk'; then bad "被排除的应用仍进了模块"; else ok "被排除的应用未进入模块"; fi
-  if unzip -l "$ZIP_PRIV" | grep -q 'apks/GKUICalendar.apk'; then ok "其余应用仍正常入包"; else bad "其余应用未入包"; fi
+  if unzip -l "$ZIP_PRIV" | grep -F 'apks/GKUIClock.apk' >/dev/null; then bad "被排除的应用仍进了模块"; else ok "被排除的应用未进入模块"; fi
+  if unzip -l "$ZIP_PRIV" | grep -F 'apks/GKUICalendar.apk' >/dev/null; then ok "其余应用仍正常入包"; else bad "其余应用未入包"; fi
   if grep -q '^excluded.*clock' "$WORK/dist-priv/build-manifest.txt" 2>/dev/null; then ok "build-manifest.txt 标记了 excluded"; else bad "清单未标记 excluded"; fi
 fi
 # 触发原因必须可核:报告要列出具体权限

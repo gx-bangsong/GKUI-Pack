@@ -75,7 +75,7 @@ if [ -e /dev/kvm ]; then
 fi
 mkdir -p "$ANDROID_AVD_HOME"
 printf 'no\n' | "$AVDMANAGER" create avd --force --name "$AVD_NAME" \
-  --package "system-images;android-${API_LEVEL};default;x86_64" > "$RUNNER_TEMP/avd-create.log" 2>&1 || {
+  --package "system-images;android-${API_LEVEL};google_apis;x86_64" > "$RUNNER_TEMP/avd-create.log" 2>&1 || {
   cat "$RUNNER_TEMP/avd-create.log" >&2
   exit 1
 }

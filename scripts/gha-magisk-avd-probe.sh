@@ -10,7 +10,7 @@ export PATH="$SDK_ROOT/platform-tools:$SDK_ROOT/cmdline-tools/latest/bin:$PATH"
 AVD_NAME="gkui-magisk-api-${API_LEVEL}"
 AVD_HOME="$HOME/.android/avd"
 export ANDROID_AVD_HOME="$AVD_HOME"
-IMAGE_DIR="$SDK_ROOT/system-images/android-${API_LEVEL}/default/x86_64"
+IMAGE_DIR="$SDK_ROOT/system-images/android-${API_LEVEL}/google_apis/x86_64"
 RAMDISK="$IMAGE_DIR/ramdisk.img"
 MAGISK_VERSION=v31.1
 MAGISK_ASSET=app-debug.apk
@@ -70,7 +70,7 @@ annotate notice "Magisk AVD" "Creating Android API 31 x86_64 AVD"
 if [ -e /dev/kvm ]; then sudo chmod 666 /dev/kvm; fi
 mkdir -p "$AVD_HOME"
 printf 'no\n' | "$AVDMANAGER" create avd --force --name "$AVD_NAME" \
-  --package "system-images;android-${API_LEVEL};default;x86_64" > "$RUNNER_TEMP/avd-create.log" 2>&1
+  --package "system-images;android-${API_LEVEL};google_apis;x86_64" > "$RUNNER_TEMP/avd-create.log" 2>&1
 
 cp "$RAMDISK" "$RUNNER_TEMP/ramdisk.original.img"
 sha256sum "$RUNNER_TEMP/ramdisk.original.img" > "$RUNNER_TEMP/ramdisk.original.sha256"
@@ -89,6 +89,10 @@ s = p.read_text()
 start = s.index("# Use x86_64 busybox instead of built-in one.")
 end = s.index("# END", start) + len("# END")
 s = s[:start] + "# Keep the pinned helper/APK busybox; do not download an unpinned binary.\n" + s[end:]
+old = "pm install -r $MAGISK_DIR/magisk.apk > /dev/null"
+if old not in s:
+    raise SystemExit("pinned helper Magisk installer command changed")
+s = s.replace(old, "pm install -r $MAGISK_DIR/magisk.apk")
 p.write_text(s)
 PY
 
@@ -164,7 +168,7 @@ done
 PHASE=verify-magisk
 annotate notice "Magisk AVD" "Patched AVD reached sys.boot_completed"
 
-MAGISK_PACKAGE_PATH="$("$ADB" shell pm path com.topjohnwu.magisk 2>&1 | tr -d '\r')"
+MAGISK_PACKAGE_PATH="$("$ADB" shell pm path com.topjohnwu.magisk 2>&1 | tr -d '\r' || true)"
 MAGISK_CLI="$(timeout 15 "$ADB" shell su 0 sh -c '/data/user_de/0/com.topjohnwu.magisk/install/magisk -v' 2>&1 | tr -d '\r' || true)"
 MAGISK_DAEMON="$("$ADB" shell pidof magiskd 2>&1 | tr -d '\r' || true)"
 SU_PROBE="$(timeout 30 "$ADB" shell su 0 id 2>&1 | tr -d '\r' || true)"
