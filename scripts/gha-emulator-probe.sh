@@ -115,7 +115,20 @@ printf '|---|---|---|---:|---:|---|---|\n' >> "$REPORT"
 
 while IFS='|' read -r app repo tag asset sha expected stock <&3; do
   [ -n "$app" ] || continue
-  gh release download "$tag" --repo "gx-bangsong/$repo" --pattern "$asset" --dir "$APK_DIR"
+  download_log="$RUNNER_TEMP/release-download-$app.log"
+  download_ok=no
+  for attempt in 1 2 3; do
+    if gh release download "$tag" --repo "gx-bangsong/$repo" --pattern "$asset" --dir "$APK_DIR" >"$download_log" 2>&1; then
+      download_ok=yes
+      break
+    fi
+    sleep "$attempt"
+  done
+  if [ "$download_ok" != yes ]; then
+    safe_annotation error "Release asset download" "app=$app repo=$repo tag=$tag asset=$asset failed after 3 attempts"
+    while IFS= read -r line; do safe_annotation notice "Release download error $app" "$line"; done < "$download_log"
+    exit 1
+  fi
   apk="$APK_DIR/$asset"
   printf '%s  %s\n' "$sha" "$apk" | sha256sum --check
   badging="$("$AAPT" dump badging "$apk")"
@@ -178,16 +191,21 @@ advisory = {
 print(",".join(sorted(requested & advisory)) or "none")
 PY
   )"
-  install_log="$("$ADB" install -r "$apk" 2>&1)" || {
-    printf '%s\n' "$install_log" >&2
-    exit 1
-  }
-  "$ADB" shell pm path "$package" | tr -d '\r' | grep -Fq 'package:/data/app/'
-  printf '| %s | %s | `%s` | %s (`%s`) | %s / %s | `%s` | PASS (stock %s) |\n' \
+  install_result=PASS
+  if [ "$API_LEVEL" -lt "$min_sdk" ]; then
+    install_result="SKIP_MIN_SDK_$min_sdk"
+  else
+    install_log="$("$ADB" install -r "$apk" 2>&1)" || {
+      printf '%s\n' "$install_log" >&2
+      exit 1
+    }
+    "$ADB" shell pm path "$package" | tr -d '\r' | grep -Fq 'package:/data/app/'
+  fi
+  printf '| %s | %s | `%s` | %s (`%s`) | %s / %s | `%s` | %s (stock %s) |\n' \
     "$app" "$tag" "$package" "$version_code" "$version_name" \
-    "$min_sdk" "$target_sdk" "$signer_sha" "$stock_present" >> "$REPORT"
+    "$min_sdk" "$target_sdk" "$signer_sha" "$install_result" "$stock_present" >> "$REPORT"
   safe_annotation notice "APK install probe" \
-    "API $API_LEVEL app=$app package=$package versionCode=$version_code versionName=$version_name minSDK=$min_sdk targetSDK=$target_sdk signerSHA256=$signer_sha stock=$stock_present priorVersion=$prior_version privilegedHits=$privileged_hits install=PASS"
+    "API $API_LEVEL app=$app package=$package versionCode=$version_code versionName=$version_name minSDK=$min_sdk targetSDK=$target_sdk signerSHA256=$signer_sha stock=$stock_present priorVersion=$prior_version privilegedHits=$privileged_hits install=$install_result"
 done 3<<'APPS'
 calendar|GKUICalendar|v20261217.7742|GKUICalendar-standalone-20261217.7742.apk|efbbb5c7914fa98e07398de51d8fc1c08d1ab5e41b4e96351ba8e9da995d5d7f|auto|org.lineageos.etar
 gallery|GKUIPhotos|v20261210.709|Glimpse-standalone-20261210.709.apk|3953d81bbde47452597fc79742e0e67fb012204ef094b7a65eb5731c5efbcd84|auto|org.lineageos.glimpse
