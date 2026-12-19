@@ -289,7 +289,7 @@ PYP
 )"
 out="$(cd "$REPO_ROOT" && bash build.sh --check 2>&1)"; rc=$?
 if [ "$pending_todos" -gt 0 ]; then
-  if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'signer_sha256 为 TODO'; then
+  if [ $rc -ne 0 ] && grep -q 'signer_sha256 为 TODO' <<< "$out"; then
     ok "真实清单 signer 待采集态(C7 按预期拦截 TODO,rc=$rc)"
   else
     bad "真实清单含 TODO 却未按 C7 拦截(rc=$rc)"; printf '%s\n' "$out" | tail -20
@@ -297,7 +297,7 @@ if [ "$pending_todos" -gt 0 ]; then
 else
   if [ $rc -eq 0 ]; then ok "bash build.sh --check 通过(rc=0):启用条目已无 TODO"; else bad "字段已齐全却未通过校验(rc=$rc)"; printf '%s\n' "$out" | tail -20; fi
 fi
-if printf '%s' "$out" | grep -qE '(\[纳入构建\]|\[跳过\]|recorder).*'; then ok "报告里 recorder 状态被显式打印"; else bad "未打印 recorder 状态"; fi
+if grep -qE '(\[纳入构建\]|\[跳过\]|recorder).*' <<< "$out"; then ok "报告里 recorder 状态被显式打印"; else bad "未打印 recorder 状态"; fi
 if [ "$pending_todos" -gt 0 ]; then
   if (cd "$REPO_ROOT" && bash build.sh --check --strict >/dev/null 2>&1); then
     bad "--strict 下含 TODO 的真实清单竟通过(违反 C7)"
@@ -317,7 +317,7 @@ cp "$REPO_ROOT/apps.yaml" "$WORK/c7-apps.yaml"
 sed -i 's/^    signer_sha256: 2eaa964c.*/    signer_sha256: TODO/' "$WORK/c7-apps.yaml"
 cp "$WORK/c7-apps.yaml" "$WORK/repo/apps.yaml"
 out="$(cd "$WORK/repo" && bash build.sh --check 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'signer_sha256 为 TODO'; then
+if [ $rc -ne 0 ] && grep -q 'signer_sha256 为 TODO' <<< "$out"; then
   ok "启用条目出现 TODO 时仍被 C7 挡住(反向验证)"
 else
   bad "启用条目的 TODO 未被挡住(rc=$rc)"
@@ -371,7 +371,7 @@ if diff -q "$WORK/collect-apps.yaml.before" "$WORK/collect-repo/apps.yaml" >/dev
 else
   bad "--collect-only 改写了 apps.yaml"
 fi
-if printf '%s' "$out" | grep -q '可回填到 apps.yaml 的片段'; then
+if grep -q '可回填到 apps.yaml 的片段' <<< "$out"; then
   ok "--collect-only 打印可回填片段(仍需人工核对)"
 else
   bad "--collect-only 未打印回填片段"
@@ -409,7 +409,7 @@ for block in blocks[1:]:
 open(p,"w",encoding="utf-8").write("".join(out))
 PY_COLLISION
 out="$(cd "$COLLISION_REPO" && bash build.sh --check 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'stock_package .*application_id 冲突'; then
+if [ $rc -ne 0 ] && grep -q 'stock_package .*application_id 冲突' <<< "$out"; then
   ok "stock_package 与另一 enabled application_id 冲突时构建校验失败"
 else
   bad "stock/GKUI 包名冲突未被拒绝(rc=$rc)"; printf '%s\n' "$out" | tail -10
@@ -420,7 +420,7 @@ head1 "3) 资产 sha256 不匹配必须失败(C5)"
 cp "$WORK/apks/GKUICalendar-standalone-20261217.7742.apk" "$WORK/apks/GKUICalendar-standalone-20261217.7742.apk.bak"
 printf 'tampered\n' >> "$WORK/apks/GKUICalendar-standalone-20261217.7742.apk"
 out="$(run_build "$WORK/repo" "$WORK/apks" "$WORK/dist-tamper" 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'sha256 不匹配'; then
+if [ $rc -ne 0 ] && grep -q 'sha256 不匹配' <<< "$out"; then
   ok "资产被篡改时构建失败并说明原因"
 else
   bad "资产被篡改却未失败(rc=$rc)"
@@ -530,7 +530,7 @@ out="$(run_build "$MERGED_REPO" "$MERGED_APKS" "$MERGED_DIST" 2>&1)"; rc=$?
 MERGED_ZIP="$MERGED_DIST/GKUI-Pack-test-1.zip"
 if [ $rc -eq 0 ] && [ -f "$MERGED_ZIP" ] \
    && [ "$(unzip -p "$MERGED_ZIP" stock-merged.list)" = "com.android.deskclock" ] \
-   && printf '%s' "$out" | grep -q '\[MERGED/替换\].*<original-package> 命中 stock_package'; then
+   && grep -q '\[MERGED/替换\].*<original-package> 命中 stock_package' <<< "$out"; then
   ok "fake APK original-package 与 stock package 相等时自动标记 MERGED 并从停用清单排除"
 else
   bad "original-package 未派生 merged 结果/摘要(rc=$rc)"; printf '%s\n' "$out" | tail -16
@@ -570,9 +570,9 @@ head1 "5) 签名证书不一致必须失败(C6)"
 # -----------------------------------------------------------------------------
 sed -i.bak 's/    signer_sha256: 1111111111111111111111111111111111111111111111111111111111111111/    signer_sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/' "$WORK/repo/apps.yaml"
 out="$(run_build "$WORK/repo" "$WORK/apks" "$WORK/dist-signer" 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q '签名证书与 apps.yaml 不一致'; then
+if [ $rc -ne 0 ] && grep -q '签名证书与 apps.yaml 不一致' <<< "$out"; then
   ok "证书不一致时构建失败"
-  if printf '%s' "$out" | grep -q '数据会丢失'; then ok "提示了卸载重装会丢数据"; else bad "缺少数据丢失提示"; fi
+  if grep -q '数据会丢失' <<< "$out"; then ok "提示了卸载重装会丢数据"; else bad "缺少数据丢失提示"; fi
 else
   bad "证书不一致却未失败(rc=$rc)"
 fi
@@ -583,7 +583,7 @@ head1 "6) versionCode 不高于已安装版本必须失败(G7)"
 # -----------------------------------------------------------------------------
 sed -i.bak 's/^    installed_version_code: 49999$/    installed_version_code: 999999/' "$WORK/repo/apps.yaml"
 out="$(run_build "$WORK/repo" "$WORK/apks" "$WORK/dist-vc" 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q '压制'; then
+if [ $rc -ne 0 ] && grep -q '压制' <<< "$out"; then
   ok "versionCode 过小时构建失败并提示会被压制"
 else
   bad "versionCode 过小却未失败(rc=$rc)"
@@ -594,15 +594,15 @@ mv "$WORK/repo/apps.yaml.bak" "$WORK/repo/apps.yaml"
 sed -i.bak 's/^    installed_version_code: 49999$/    installed_version_code: 50000/' "$WORK/repo/apps.yaml"
 out="$(run_build "$WORK/repo" "$WORK/apks" "$WORK/dist-vc-eq" 2>&1)"; rc=$?
 if [ $rc -eq 0 ]; then ok "versionCode 与设备已装版本相同时构建通过(不再无条件阻断)"; else bad "相等却失败(rc=$rc)"; printf '%s\n' "$out" | tail -12; fi
-if printf '%s' "$out" | grep -q '同一版本'; then ok "相等时给出提示(同一版本构建)"; else bad "缺少相等说明"; fi
-if printf '%s' "$out" | grep -q 'C8'; then ok "相等时提示 C8(刷入前须卸载 /data 副本)"; else bad "缺少 C8 提示"; fi
+if grep -q '同一版本' <<< "$out"; then ok "相等时给出提示(同一版本构建)"; else bad "缺少相等说明"; fi
+if grep -q 'C8' <<< "$out"; then ok "相等时提示 C8(刷入前须卸载 /data 副本)"; else bad "缺少 C8 提示"; fi
 mv "$WORK/repo/apps.yaml.bak" "$WORK/repo/apps.yaml"
 
 # 6.3 none:实测设备上未安装该包名 → 不存在被压制的问题 → 应通过
 sed -i.bak 's/^    installed_version_code: 49999$/    installed_version_code: none/' "$WORK/repo/apps.yaml"
 out="$(run_build "$WORK/repo" "$WORK/apks" "$WORK/dist-vc-none" 2>&1)"; rc=$?
 if [ $rc -eq 0 ]; then ok "installed_version_code=none(实测未安装)时构建通过"; else bad "none 却失败(rc=$rc)"; printf '%s\n' "$out" | tail -12; fi
-if printf '%s' "$out" | grep -q '无该包名副本'; then ok "明确说明设备上没有该包名的副本"; else bad "缺少 none 的说明文案"; fi
+if grep -q '无该包名副本' <<< "$out"; then ok "明确说明设备上没有该包名的副本"; else bad "缺少 none 的说明文案"; fi
 mv "$WORK/repo/apps.yaml.bak" "$WORK/repo/apps.yaml"
 
 # -----------------------------------------------------------------------------
@@ -617,7 +617,7 @@ patch_yaml "$WORK/repo" "$WORK/apks-priv"
 out="$(run_build "$WORK/repo" "$WORK/apks-priv" "$WORK/dist-priv" 2>&1)"; rc=$?
 ZIP_PRIV="$WORK/dist-priv/GKUI-Pack-test-1.zip"
 if [ $rc -eq 0 ] && [ -f "$ZIP_PRIV" ]; then ok "存在 privileged 应用时构建仍成功(该应用被排除)"; else bad "构建失败(rc=$rc)"; printf '%s\n' "$out" | tail -20; fi
-if printf '%s' "$out" | grep -q '不适合模块化'; then ok "明确提示该应用不适合模块化,仅走 adb install"; else bad "缺少不适合模块化的提示"; fi
+if grep -q '不适合模块化' <<< "$out"; then ok "明确提示该应用不适合模块化,仅走 adb install"; else bad "缺少不适合模块化的提示"; fi
 if [ -f "$ZIP_PRIV" ]; then
   if unzip -l "$ZIP_PRIV" | grep -F 'apks/GKUIClock.apk' >/dev/null; then bad "被排除的应用仍进了模块"; else ok "被排除的应用未进入模块"; fi
   if unzip -l "$ZIP_PRIV" | grep -F 'apks/GKUICalendar.apk' >/dev/null; then ok "其余应用仍正常入包"; else bad "其余应用未入包"; fi
@@ -626,11 +626,11 @@ fi
 # 触发原因必须可核:报告要列出具体权限
 if grep -q 'WRITE_SECURE_SETTINGS' <<< "$out"; then ok "报告列出触发的特权权限(证据可核)"; else bad "报告未列出触发原因"; fi
 # 回归:真实 aapt 行里的平台代号(compileSdkVersionCodename='16')绝不能被当成包名
-if printf '%s' "$out" | grep -q 'name=16'; then bad "G1 把平台代号当成了包名(子串匹配回归)"; else ok "G1 未把平台代号(16)误当成包名"; fi
-if printf '%s' "$out" | grep -q 'name=io.github.gxbangsong.gkuicalendar'; then ok "G1 从真实形态的 badging 行取到正确包名"; else bad "G1 未取到正确包名"; fi
+if grep -q 'name=16' <<< "$out"; then bad "G1 把平台代号当成了包名(子串匹配回归)"; else ok "G1 未把平台代号(16)误当成包名"; fi
+if grep -q 'name=io.github.gxbangsong.gkuicalendar' <<< "$out"; then ok "G1 从真实形态的 badging 行取到正确包名"; else bad "G1 未取到正确包名"; fi
 # 仅报告:自声明权限用数值形式表示,需解码后打印(原始值 + 解码)
 if grep -q 'signature|system' <<< "$out"; then ok "自声明权限 protectionLevel 已解码(0x12 → signature|system)"; else bad "缺少 protectionLevel 解码"; fi
-if printf '%s' "$out" | grep -q '未检出 signature|privileged 权限声明'; then bad "仍输出误导性的『未检出 signature 声明』"; else ok "不再输出误导性的『未检出声明』结论"; fi
+if grep -q '未检出 signature|privileged 权限声明' <<< "$out"; then bad "仍输出误导性的『未检出 signature 声明』"; else ok "不再输出误导性的『未检出声明』结论"; fi
 # 去重:类型化值与 (Raw: ...) 各出现一次,报告里必须只留一条
 auth_n="$(printf '%s' "$out" | grep -c 'com.example.stub.fileprovider' || true)"
 if [ "$auth_n" -eq 1 ]; then ok "authorities 已去重(只出现 1 次)"; else bad "authority 重复出现 ${auth_n} 次"; fi
@@ -665,7 +665,7 @@ cp "$WORK/repo/apps.yaml" "$WORK/apps.yaml.noack"
 set_ack "$WORK/repo" clock true "$ACK_NOTE"
 set_ack "$WORK/repo" calendar true
 out="$(cd "$WORK/repo" && bash build.sh --check 2>&1)"; rc=$?
-if [ $rc -eq 0 ] && printf '%s' "$out" | grep -q 'id=clock.*privileged_ack=true'; then
+if [ $rc -eq 0 ] && grep -q 'id=clock.*privileged_ack=true' <<< "$out"; then
   ok "privileged_ack: true 能通过清单校验,且在 --check 输出里显式标出"
 else
   bad "privileged_ack: true 的清单校验异常(rc=$rc)"; printf '%s\n' "$out" | tail -8
@@ -692,9 +692,9 @@ case "$cal_row" in
   *"	-") ok "未申请特权权限的条目即使写了 ack 也不产生标注(note 列为 -)" ;;
   *) bad "calendar 行的 note 列异常:$cal_row" ;;
 esac
-if printf '%s' "$out" | grep -q '\[privileged_ack\].*WRITE_SECURE_SETTINGS.*'"$ACK_NOTE"; then ok "构建摘要逐条标注(权限名 + note)"; else bad "构建摘要缺少 ack 标注"; fi
-if printf '%s' "$out" | grep -q '并不会授予 signature|privileged 权限'; then ok "构建摘要说明 /system/app 不会授予特权权限"; else bad "构建摘要缺少『不会授予』说明"; fi
-if printf '%s' "$out" | grep -q '已排除出本模块'; then bad "ack 后仍打印了排除提示"; else ok "ack 后不再打印排除提示"; fi
+if grep -q '\[privileged_ack\].*WRITE_SECURE_SETTINGS.*'"$ACK_NOTE" <<< "$out"; then ok "构建摘要逐条标注(权限名 + note)"; else bad "构建摘要缺少 ack 标注"; fi
+if grep -q '并不会授予 signature|privileged 权限' <<< "$out"; then ok "构建摘要说明 /system/app 不会授予特权权限"; else bad "构建摘要缺少『不会授予』说明"; fi
+if grep -q '已排除出本模块' <<< "$out"; then bad "ack 后仍打印了排除提示"; else ok "ack 后不再打印排除提示"; fi
 if grep -q '结论: privileged_acknowledged' "$REP_ACK" 2>/dev/null && grep -q '标注: 该 APK 申请特权权限 android.permission.WRITE_SECURE_SETTINGS' "$REP_ACK" 2>/dev/null; then
   ok "PREFLIGHT-REPORT.md 标注结论 privileged_acknowledged + 权限名"
 else
@@ -719,11 +719,11 @@ if grep -q 'privileged_ack: true' <<< "$out"; then ok "排除提示告诉用户�
 cp "$WORK/apps.yaml.noack" "$WORK/repo/apps.yaml"
 set_ack "$WORK/repo" clock yes
 out="$(cd "$WORK/repo" && bash build.sh --check 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'privileged_ack=.* 非法'; then ok "privileged_ack: yes(非布尔)被拒绝"; else bad "非法 privileged_ack 未被拒绝(rc=$rc)"; fi
+if [ $rc -ne 0 ] && grep -q 'privileged_ack=.* 非法' <<< "$out"; then ok "privileged_ack: yes(非布尔)被拒绝"; else bad "非法 privileged_ack 未被拒绝(rc=$rc)"; fi
 cp "$WORK/apps.yaml.noack" "$WORK/repo/apps.yaml"
 set_ack "$WORK/repo" clock false "$ACK_NOTE"
 out="$(cd "$WORK/repo" && bash build.sh --check 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'privileged_note 只能与 privileged_ack: true'; then ok "privileged_note 脱离 ack: true 时被拒绝"; else bad "孤立的 privileged_note 未被拒绝(rc=$rc)"; fi
+if [ $rc -ne 0 ] && grep -q 'privileged_note 只能与 privileged_ack: true' <<< "$out"; then ok "privileged_note 脱离 ack: true 时被拒绝"; else bad "孤立的 privileged_note 未被拒绝(rc=$rc)"; fi
 cp "$WORK/apps.yaml.noack" "$WORK/repo/apps.yaml"
 
 # -----------------------------------------------------------------------------
@@ -766,7 +766,7 @@ if [ -f "$ZIP" ]; then
   stage_module "$MODSYS"
   out="$( env PATH="$WORK/bin:$PATH" MODPATH="$MODSYS" FAKE_PM_PKG="io.github.gxbangsong.gkuicalendar" \
           FAKE_PM_MODE="system" sh "$MODSYS/customize.sh" 2>&1 )"; rc=$?
-  if [ $rc -eq 0 ] && printf '%s' "$out" | grep -q '模块已生效'; then
+  if [ $rc -eq 0 ] && grep -q '模块已生效' <<< "$out"; then
     ok "/system 已有同包名时跳过该条目并继续安装"
   else
     bad "系统分区已存在时的处理不符合预期(rc=$rc)"
@@ -811,7 +811,7 @@ if [ -f "$ZIP" ]; then
   printf 'x' >> "$MODBAD/apks/GKUICalendar.apk"
   out="$( env PATH="$WORK/bin:$PATH" MODPATH="$MODBAD" FAKE_PM_PKG="__none__" \
           FAKE_PM_MODE="absent" sh "$MODBAD/customize.sh" 2>&1 )"; rc=$?
-  if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q '完整性校验失败'; then
+  if [ $rc -ne 0 ] && grep -q '完整性校验失败' <<< "$out"; then
     ok "APK 完整性校验失败时中止安装"
   else
     bad "APK 被篡改却未中止(rc=$rc)"
@@ -834,12 +834,12 @@ if [ -f "$ZIP" ]; then
   fi
   system_children="$(find "$MODRES/system" -mindepth 1 -maxdepth 1 -print 2>/dev/null | sed 's|.*/||' | tr '\n' ' ')"
   if [ "$system_children" = "app " ]; then ok "清理后 system/ 下只剩 app/"; else bad "system/ 下仍有其它落点: $system_children"; fi
-  if printf '%s' "$out" | grep -q '\[清理\] 移除非当前变体所需的残留落点'; then ok "清理动作有明确提示"; else bad "缺少清理提示"; fi
+  if grep -q '\[清理\] 移除非当前变体所需的残留落点' <<< "$out"; then ok "清理动作有明确提示"; else bad "缺少清理提示"; fi
   if [ -f "$MODRES/system/app/GKUICalendar/GKUICalendar.apk" ]; then ok "清理不影响正常挂载"; else bad "清理后应用未挂载"; fi
 
   # 8.5 未渲染的 customize.sh(仓库原始版)必须拒绝安装
   out="$( env PATH="$WORK/bin:$PATH" MODPATH="$WORK/emptymod" sh "$REPO_ROOT/module/customize.sh" 2>&1 )"; rc=$?
-  if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q '未渲染'; then
+  if [ $rc -ne 0 ] && grep -q '未渲染' <<< "$out"; then
     ok "未渲染的模块(直接打包 module/)拒绝安装并说明原因"
   else
     bad "未渲染的模块未拒绝安装(rc=$rc)"
@@ -852,7 +852,7 @@ if [ -f "$ZIP" ]; then
   out="$( env PATH="$WORK/bin:$PATH" MODPATH="$MODADOPT" \
           FAKE_PM_PKG="io.github.gxbangsong.gkuirecorder" FAKE_PM_MODE="data" \
           FAKE_PM_SHA256="$REC_TARGET_SHA" sh "$MODADOPT/customize.sh" 2>&1 )"; rc=$?
-  if [ $rc -eq 0 ] && printf '%s' "$out" | grep -q '\[接管\].*io.github.gxbangsong.gkuirecorder'; then
+  if [ $rc -eq 0 ] && grep -q '\[接管\].*io.github.gxbangsong.gkuirecorder' <<< "$out"; then
     ok "C8:已安装 APK 字节与目标 sha256 一致时正常接管(rc=0)"
   else
     bad "C8:字节与目标 sha256 一致却未能正常接管(rc=$rc)"; printf '%s\n' "$out" | tail -15
@@ -1022,49 +1022,49 @@ pb() { ( cd "$WORK/repo" && env PATH="$WORK/bin:$PATH" bash scripts/probe-device
 
 # 10.1 install_all:dry-run
 out="$(ADB_STUB_MODE=ok ia --dry-run 2>&1)"; rc=$?
-if [ $rc -eq 0 ] && printf '%s' "$out" | grep -q '\[dry-run\] adb install -r'; then
+if [ $rc -eq 0 ] && grep -q '\[dry-run\] adb install -r' <<< "$out"; then
   ok "install_all --dry-run 只打印命令"
 else
   bad "install_all --dry-run 异常(rc=$rc)"
 fi
 for pkg in io.github.gxbangsong.gkuicalendar io.github.gxbangsong.gkuiphotos io.github.gxbangsong.gkuicalculator io.github.gxbangsong.gkuiclock io.github.gxbangsong.gkuirecorder; do
-  if printf '%s' "$out" | grep -q "$pkg"; then ok "dry-run 覆盖 $pkg"; else bad "dry-run 未覆盖 $pkg"; fi
+  if grep -q "$pkg" <<< "$out"; then ok "dry-run 覆盖 $pkg"; else bad "dry-run 未覆盖 $pkg"; fi
 done
 
 # 10.2 install_all:正常路径
 out="$(ADB_STUB_MODE=ok ia 2>&1)"; rc=$?
-if [ $rc -eq 0 ] && printf '%s' "$out" | grep -q '成功: 5'; then
+if [ $rc -eq 0 ] && grep -q '成功: 5' <<< "$out"; then
   ok "install_all 正常路径:5 个 ADB-enabled 应用全部成功"
 else
   bad "install_all 正常路径异常(rc=$rc)"; printf '%s\n' "$out" | tail -12
 fi
-if printf '%s' "$out" | grep -q '默认应用'; then ok "安装后提示切换默认日历/图库"; else bad "缺少默认应用切换提示"; fi
-if printf '%s' "$out" | grep -q 'adb uninstall' && printf '%s' "$out" | grep -q 'disable-user'; then
+if grep -q '默认应用' <<< "$out"; then ok "安装后提示切换默认日历/图库"; else bad "缺少默认应用切换提示"; fi
+if grep -q 'adb uninstall' <<< "$out" && grep -q 'disable-user' <<< "$out"; then
   ok "破坏性操作只打印建议命令(adb uninstall / disable-user)"
 else
   bad "缺少建议命令清单"
 fi
-if printf '%s' "$out" | grep -q '计算器历史'; then ok "打印了数据丢失范围说明"; else bad "缺少数据丢失说明"; fi
+if grep -q '计算器历史' <<< "$out"; then ok "打印了数据丢失范围说明"; else bad "缺少数据丢失说明"; fi
 
 # 10.3 install_all:错误码人话解释(三个必需覆盖项)
 out="$(ADB_STUB_MODE=update ia 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'INSTALL_FAILED_UPDATE_INCOMPATIBLE' \
-   && printf '%s' "$out" | grep -q '数据会丢失'; then
+if [ $rc -ne 0 ] && grep -q 'INSTALL_FAILED_UPDATE_INCOMPATIBLE'  <<< "$out"\
+   && grep -q '数据会丢失' <<< "$out"; then
   ok "UPDATE_INCOMPATIBLE → 人话解释 + 数据丢失警告"
 else
   bad "UPDATE_INCOMPATIBLE 解释缺失(rc=$rc)"
 fi
-if printf '%s' "$out" | grep -q 'adb uninstall io.github.gxbangsong.gkuicalendar'; then ok "给出卸载命令建议(不代执行)"; else bad "未给出卸载建议"; fi
+if grep -q 'adb uninstall io.github.gxbangsong.gkuicalendar' <<< "$out"; then ok "给出卸载命令建议(不代执行)"; else bad "未给出卸载建议"; fi
 out="$(ADB_STUB_MODE=provider ia 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'INSTALL_FAILED_CONFLICTING_PROVIDER' \
-   && printf '%s' "$out" | grep -q 'authority'; then
+if [ $rc -ne 0 ] && grep -q 'INSTALL_FAILED_CONFLICTING_PROVIDER'  <<< "$out"\
+   && grep -q 'authority' <<< "$out"; then
   ok "CONFLICTING_PROVIDER → 人话解释"
 else
   bad "CONFLICTING_PROVIDER 解释缺失(rc=$rc)"
 fi
 out="$(ADB_STUB_MODE=perm ia 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'INSTALL_FAILED_DUPLICATE_PERMISSION' \
-   && printf '%s' "$out" | grep -q '权限'; then
+if [ $rc -ne 0 ] && grep -q 'INSTALL_FAILED_DUPLICATE_PERMISSION'  <<< "$out"\
+   && grep -q '权限' <<< "$out"; then
   ok "DUPLICATE_PERMISSION → 人话解释"
 else
   bad "DUPLICATE_PERMISSION 解释缺失(rc=$rc)"
@@ -1072,16 +1072,16 @@ fi
 
 # 10.4 install_all:无设备 / 缺 APK
 out="$(ADB_STUB_MODE=nodevice ia 2>&1)"; rc=$?
-if [ $rc -eq 2 ] && printf '%s' "$out" | grep -q '没有检测到已授权的设备'; then
+if [ $rc -eq 2 ] && grep -q '没有检测到已授权的设备' <<< "$out"; then
   ok "无设备时友好退出(rc=2,不做任何修改)"
 else
   bad "无设备处理异常(rc=$rc)"
 fi
 out="$(ADB_STUB_MODE=twodev ia 2>&1)"; rc=$?
-if [ $rc -eq 2 ] && printf '%s' "$out" | grep -q '多台设备'; then ok "多设备时要求 -s 指定"; else bad "多设备处理异常(rc=$rc)" ; fi
+if [ $rc -eq 2 ] && grep -q '多台设备' <<< "$out"; then ok "多设备时要求 -s 指定"; else bad "多设备处理异常(rc=$rc)" ; fi
 mkdir -p "$WORK/noapk"
 out="$( cd "$WORK/repo" && env PATH="$WORK/bin:$PATH" APK_DIR="$WORK/noapk" bash scripts/install_all.sh 2>&1 )"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'gh release download'; then
+if [ $rc -ne 0 ] && grep -q 'gh release download' <<< "$out"; then
   ok "缺 APK 时打印具体的下载命令"
 else
   bad "缺 APK 处理异常(rc=$rc)"
@@ -1089,47 +1089,47 @@ fi
 
 # 10.5 uninstall_all
 out="$(ADB_STUB_MODE=ok ua 2>&1)"; rc=$?
-if [ $rc -eq 2 ] && printf '%s' "$out" | grep -q '交互式终端'; then
+if [ $rc -eq 2 ] && grep -q '交互式终端' <<< "$out"; then
   ok "uninstall_all 在非交互环境拒绝执行(防误删),需显式 --yes"
 else
   bad "uninstall_all 非交互未拒绝(rc=$rc)"
 fi
 out="$(ADB_STUB_MODE=ok ua --yes --dry-run 2>&1)"
-if printf '%s' "$out" | grep -q 'adb uninstall'; then ok "uninstall_all --dry-run 打印卸载命令"; else bad "uninstall_all dry-run 异常"; fi
+if grep -q 'adb uninstall' <<< "$out"; then ok "uninstall_all --dry-run 打印卸载命令"; else bad "uninstall_all dry-run 异常"; fi
 out="$(ADB_STUB_MODE=ok ua --yes 2>&1)"; rc=$?
-if [ $rc -eq 0 ] && printf '%s' "$out" | grep -q '成功: 5'; then ok "uninstall_all --yes 正常卸载 5 项"; else bad "uninstall_all 异常(rc=$rc)"; fi
-if printf '%s' "$out" | grep -q 'pm enable org.lineageos.etar'; then ok "提示用户自行 pm enable 恢复自带应用"; else bad "缺少 pm enable 提示"; fi
-if printf '%s' "$out" | grep -q 'adb uninstall io.github.gxbangsong.gkuiclock'; then bad "打印了错误的自带应用卸载命令"; else ok "未给出卸载自带应用的命令"; fi
+if [ $rc -eq 0 ] && grep -q '成功: 5' <<< "$out"; then ok "uninstall_all --yes 正常卸载 5 项"; else bad "uninstall_all 异常(rc=$rc)"; fi
+if grep -q 'pm enable org.lineageos.etar' <<< "$out"; then ok "提示用户自行 pm enable 恢复自带应用"; else bad "缺少 pm enable 提示"; fi
+if grep -q 'adb uninstall io.github.gxbangsong.gkuiclock' <<< "$out"; then bad "打印了错误的自带应用卸载命令"; else ok "未给出卸载自带应用的命令"; fi
 
 # 10.6 probe-device:只读、不改 apps.yaml、不落 APK
 cp "$WORK/repo/apps.yaml" "$WORK/apps.yaml.before-probe"
 out="$(ADB_STUB_MODE=ok pb --yaml-snippet --filter stubrecorder 2>&1)"; rc=$?
 if [ $rc -eq 0 ]; then ok "probe-device 正常退出"; else bad "probe-device 失败(rc=$rc)"; fi
-if printf '%s' "$out" | grep -q 'versionCode → 50000'; then ok "probe 采集到设备实测 versionCode(按规格用 dumpsys)"; else bad "probe 未取到 versionCode"; fi
-if printf '%s' "$out" | grep -q 'com.example.stubrecorder'; then
+if grep -q 'versionCode → 50000' <<< "$out"; then ok "probe 采集到设备实测 versionCode(按规格用 dumpsys)"; else bad "probe 未取到 versionCode"; fi
+if grep -q 'com.example.stubrecorder' <<< "$out"; then
   ok "probe 能列出用户空间包(用于实测未确认的包名,禁止按规律推断)"
 else
   bad "probe 未列出用户空间包"
 fi
-if printf '%s' "$out" | grep -q 'signer_sha256(设备上那一份)'; then
+if grep -q 'signer_sha256(设备上那一份)' <<< "$out"; then
   ok "probe 输出了设备侧 APK 的签名信息行(apksigner 可用时)"
 else
   bad "probe 未输出签名信息行"
 fi
 out2="$(ADB_STUB_MODE=ok APKSIGNER=/nonexistent-apksigner pb 2>&1)"; rc2=$?
-if [ $rc2 -eq 0 ] && printf '%s' "$out2" | grep -q '<未取到>'; then
+if [ $rc2 -eq 0 ] && grep -q '<未取到>' <<< "$out2"; then
   ok "apksigner 不可用时优雅降级(只缺该项,不报错)"
 else
   bad "apksigner 缺失时未优雅降级(rc=$rc2)"
 fi
 # 未安装的包名必须给出可回填的 none,而不是占位符(否则用户照抄会撞上校验)
 out3="$(ADB_STUB_MODE=ok pb --yaml-snippet 2>&1)"
-if printf '%s' "$out3" | grep -q 'installed_version_code: none'; then
+if grep -q 'installed_version_code: none' <<< "$out3"; then
   ok "probe 对未安装/取不到 versionCode 的包给出 none(可直接回填)"
 else
   bad "probe 未给出 none 形式的结果"
 fi
-if printf '%s' "$out3" | grep -q '未安装,无法取得\|<不适用'; then
+if grep -q '未安装,无法取得\|<不适用' <<< "$out3"; then
   bad "probe 仍输出不可回填的占位符"
 else
   ok "probe 不再输出不可回填的占位符"
@@ -1233,8 +1233,8 @@ printf '#nover\n' >> "$WORK/apks-nover/DeskClock-standalone-20261209.11533.apk"
 patch_yaml "$WORK/repo" "$WORK/apks-nover"
 out="$(run_build "$WORK/repo" "$WORK/apks-nover" "$WORK/dist-nover" 2>&1)"; rc=$?
 if [ $rc -ne 0 ]; then ok "未声明 versionCode 的 APK 让构建失败(rc=$rc)"; else bad "缺少 versionCode 却构建成功"; fi
-if printf '%s' "$out" | grep -q '未在 manifest 里声明 versionCode'; then ok "失败原因解释清楚(指明 APK 未声明 versionCode)"; else bad "失败原因不明确"; fi
-if printf '%s' "$out" | grep -q 'versionCode: 未知'; then ok "报告里以『未知』表示而不是空白"; else bad "报告里未标明 versionCode 未知"; fi
+if grep -q '未在 manifest 里声明 versionCode' <<< "$out"; then ok "失败原因解释清楚(指明 APK 未声明 versionCode)"; else bad "失败原因不明确"; fi
+if grep -q 'versionCode: 未知' <<< "$out"; then ok "报告里以『未知』表示而不是空白"; else bad "报告里未标明 versionCode 未知"; fi
 # 12.1 设备上已有副本、且副本版本更高(79999)→ 模块内(未声明→0)更旧 → 必须失败
 #      (12.1 的三条断言见上)
 
@@ -1251,7 +1251,7 @@ mv "$WORK/repo/apps.yaml.bak" "$WORK/repo/apps.yaml"
 sed -i.bak 's/^    installed_version_code: 79999$/    installed_version_code: none/' "$WORK/repo/apps.yaml"
 out="$(run_build "$WORK/repo" "$WORK/apks-nover" "$WORK/dist-nover2" 2>&1)"; rc=$?
 if [ $rc -eq 0 ]; then ok "设备上无副本 + APK 未声明 versionCode → 放行(无压制风险)"; else bad "该情形仍失败(rc=$rc)"; printf '%s\n' "$out" | tail -12; fi
-if printf '%s' "$out" | grep -q '不会被压制'; then ok "说明了为何放行(不会被压制)"; else bad "缺少放行理由"; fi
+if grep -q '不会被压制' <<< "$out"; then ok "说明了为何放行(不会被压制)"; else bad "缺少放行理由"; fi
 mv "$WORK/repo/apps.yaml.bak" "$WORK/repo/apps.yaml"
 
 # -----------------------------------------------------------------------------
@@ -1335,7 +1335,7 @@ cat > "$WORK/rec-pf-foreign.json" <<'EOF'
 EOF
 out="$(python3 "$REPO_ROOT/scripts/generate-privapp-permissions.py" \
   --dump "$SRC_DUMP" --app-json "$WORK/rec-pf-foreign.json" --out "$WORK/privapp-foreign.xml" 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && [ ! -f "$WORK/privapp-foreign.xml" ] && printf '%s' "$out" | grep -q 'fail-closed'; then
+if [ $rc -ne 0 ] && [ ! -f "$WORK/privapp-foreign.xml" ] && grep -q 'fail-closed' <<< "$out"; then
   ok "包名命名空间外的自声明权限触发 fail-closed 且不产出 XML"
 else
   bad "跨包名自声明权限未被 fail-closed 拦截(rc=$rc)"; printf '%s\n' "$out"
@@ -1355,7 +1355,7 @@ cat > "$WORK/rec-pf-puresig.json" <<'EOF'
 EOF
 out="$(python3 "$REPO_ROOT/scripts/generate-privapp-permissions.py" \
   --dump "$SRC_DUMP" --app-json "$WORK/rec-pf-puresig.json" --out "$WORK/privapp-puresig.xml" 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && [ ! -f "$WORK/privapp-puresig.xml" ] && printf '%s' "$out" | grep -q '纯 signature 权限'; then
+if [ $rc -ne 0 ] && [ ! -f "$WORK/privapp-puresig.xml" ] && grep -q '纯 signature 权限' <<< "$out"; then
   ok "纯 signature 权限仍触发 fail-closed"
 else
   bad "纯 signature 权限未被拦截(rc=$rc)"; printf '%s\n' "$out"
@@ -1662,8 +1662,8 @@ if [ $rc -eq 0 ] && [ -f "$ZIP_PRIV_DEV" ] && [ ! -f "$ZIP_TEST_DEV" ] && [ -f "
 else
   bad "设备模式构建异常(rc=$rc)"; printf '%s\n' "$out" | tail -25
 fi
-if printf '%s' "$out" | grep -q 'recorder-priv 白名单来源：AndVM 虚拟机权限快照；真机行为未验证' \
-   && printf '%s' "$out" | grep -q '设备表 XML 与 v0.0.4 TEST 版逐字节一致'; then
+if grep -q 'recorder-priv 白名单来源：AndVM 虚拟机权限快照；真机行为未验证'  <<< "$out"\
+   && grep -q '设备表 XML 与 v0.0.4 TEST 版逐字节一致' <<< "$out"; then
   ok "构建日志明确打印白名单来源=AndVM 快照与 XML 逐字节一致结论"
 else
   bad "构建日志缺少白名单来源/逐字节一致标注"
@@ -1738,7 +1738,7 @@ else
   bad "正式包 XML 与 TEST 版不一致"; printf '%s\n---\n%s\n' "$XML_FROM_TEST" "$XML_FROM_DEV"
 fi
 if [ "$(printf '%s' "$XML_FROM_DEV" | grep -c '<permission name=')" -eq 1 ] \
-   && printf '%s' "$XML_FROM_DEV" | grep -q 'android.permission.CAPTURE_AUDIO_OUTPUT'; then
+   && grep -q 'android.permission.CAPTURE_AUDIO_OUTPUT' <<< "$XML_FROM_DEV"; then
   ok "XML 内容只有 CAPTURE_AUDIO_OUTPUT 一项"
 else
   bad "XML 不是仅含 CAPTURE_AUDIO_OUTPUT"
@@ -1752,7 +1752,7 @@ cp "$REAL_DUMP" "$WORK/repo/device/framework-permissions.txt"
   printf '  protectionLevel:normal\n'
 } >> "$WORK/repo/device/framework-permissions.txt"
 out="$(run_build "$WORK/repo" "$WORK/apks" "$WORK/dist-conflict" 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q '冲突的 protectionLevel' \
+if [ $rc -ne 0 ] && grep -q '冲突的 protectionLevel'  <<< "$out"\
    && [ ! -f "$WORK/dist-conflict/GKUI-Pack-test-1-recorderpriv.zip" ]; then
   ok "设备表出现冲突保护级别时严格门禁 fail-closed 且不出特权包"
 else
@@ -1763,7 +1763,7 @@ rm -f "$WORK/repo/device/framework-permissions.txt"
 sed 's/^\(  protectionLevel:signature|privileged|role\)$/  protectionLevel:signature/' "$REAL_DUMP" \
   > "$WORK/repo/device/framework-permissions.txt"
 out="$(run_build "$WORK/repo" "$WORK/apks" "$WORK/dist-excluded" 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q '没有交集' \
+if [ $rc -ne 0 ] && grep -q '没有交集'  <<< "$out"\
    && [ ! -f "$WORK/dist-excluded/GKUI-Pack-test-1-recorderpriv.zip" ]; then
   ok "严格门禁下 Recorder 特权交集为空时停止构建(Recorder 被排除即停)"
 else
@@ -1894,7 +1894,7 @@ s=s.replace("      - android.permission.SCHEDULE_EXACT_ALARM\n", "      - androi
 open(p,"w",encoding="utf-8").write(s)
 PY_FILTER_CONFLICT
 out="$(cd "$RUNTIME_FILTER_CONFLICT" && bash build.sh --check 2>&1)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'runtime_permissions_only 与 runtime_permissions_exclude 互斥'; then
+if [ $rc -ne 0 ] && grep -q 'runtime_permissions_only 与 runtime_permissions_exclude 互斥' <<< "$out"; then
   ok "runtime_permissions_only 与 runtime_permissions_exclude 同时设置时拒绝构建"
 else
   bad "runtime permission 互斥过滤器未 fail-closed(rc=$rc)"; printf '%s\n' "$out" | tail -12
@@ -2536,8 +2536,8 @@ for _variant in normal priv; do
   unzip -q "$_zip" -d "$_mod"
   out="$(env PATH="$NOGE_BIN" MODPATH="$_mod" /bin/sh "$_mod/customize.sh" 2>&1)"; rc=$?
   if [ $rc -eq 0 ] && [ ! -e "$_mod/keep-stock" ] \
-     && printf '%s' "$out" | grep -q 'getevent 不存在' \
-     && printf '%s' "$out" | grep -q '当前选择:默认停用 stock' \
+     && grep -q 'getevent 不存在'  <<< "$out"\
+     && grep -q '当前选择:默认停用 stock'  <<< "$out"\
      && [ -s "$_mod/install.log" ] && grep -q 'getevent 不存在' "$_mod/install.log"; then
     ok "$_variant customize.sh 在 getevent 缺失时正常降级、未创建 keep-stock 且镜像 install.log"
   else
@@ -2577,7 +2577,7 @@ for pkg in $DIAG_STOCK_PKGS; do
   fi
 done
 if [ "$restore_names_ok" -eq 1 ] \
-   && printf '%s' "$out" | grep -q '跳过 MERGED stock 包恢复记录: com.android.deskclock'; then
+   && grep -q '跳过 MERGED stock 包恢复记录: com.android.deskclock' <<< "$out"; then
   ok "service.d 恢复脚本跳过 MERGED clock,并内联其余 stock 包(重复项去重)"
 else
   bad "service.d 恢复脚本未排除 merged package 或遗漏其他包"
