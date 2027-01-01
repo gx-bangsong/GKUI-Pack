@@ -19,6 +19,10 @@
 
 应用包名、versionCode、SDK 范围与签名均来自真实 Release APK 的检查；资产 SHA-256 取自 GitHub Releases API，并由构建时重新校验。
 
+## Magisk 管理器在线更新
+
+普通版与 Recorder 特权版的 `module.prop` 均配置 Magisk `updateJson`。每个正式 Release 会同时发布模块 ZIP、`update.json` 和 `changelog.md`，管理器通过稳定的 latest-release 地址检查更新并下载普通版 ZIP。PR 分支构建不会发布在线更新资产；该通道须待正式 Release 工作流成功后才生效。特权版管理器更新会回到普通版，需继续使用特权版时应手动刷同版本特权 ZIP。
+
 ## 兼容性与升级注意
 
 最新整套应用的最低兼容 API 为 **31（Android 12）**，由 Recorder 的 `minSdk=31` 决定；低于 API 31 的系统不会注册所有模块应用。模块中五款旧版 legacy/debug 应用的包名已换为 standalone 包名，旧包名与新包名不是原位升级关系，应用数据不会自动迁移。升级前请备份，不要假定旧数据、默认角色或设置可继承。

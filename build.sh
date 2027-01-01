@@ -1581,7 +1581,7 @@ data = {
     "versionCode": vc,
     # zipUrl 恒指向普通版:特权包与普通版模块 id 相同,管理器点"更新"时回到普通版
     "zipUrl": f"https://github.com/gx-bangsong/GKUI-Pack/releases/download/{ver}/GKUI-Pack-{ver}.zip",
-    "changelog": f"https://raw.githubusercontent.com/gx-bangsong/GKUI-Pack/main/docs/RELEASE-NOTES-{ver}.md",
+    "changelog": f"https://github.com/gx-bangsong/GKUI-Pack/releases/download/{ver}/changelog.md",
 }
 with open(out_path, "w", encoding="utf-8") as fh:
     json.dump(data, fh, ensure_ascii=False, indent=2)

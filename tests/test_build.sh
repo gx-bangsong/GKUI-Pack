@@ -466,6 +466,18 @@ if [ -f "$ZIP" ]; then
     bad "customize.sh 清单格式不符合预期"
   fi
   if unzip -p "$ZIP" module.prop | grep -q 'versionCode=999999'; then ok "module.prop 已渲染 VERSION_CODE"; else bad "module.prop 未渲染"; fi
+  UPDATE_JSON_URL='https://github.com/gx-bangsong/GKUI-Pack/releases/latest/download/update.json'
+  if unzip -p "$ZIP" module.prop | grep -Fxq "updateJson=$UPDATE_JSON_URL" \
+     && unzip -p "$ZIP_PRIV_TEST" module.prop | grep -Fxq "updateJson=$UPDATE_JSON_URL"; then
+    ok "普通版与 recorderpriv 均配置 Magisk 管理器 updateJson 通道"
+  else
+    bad "module.prop 缺少有效 updateJson URL"
+  fi
+  if grep -Fq 'assets+=("dist/update.json" "dist/changelog.md")' "$REPO_ROOT/.github/workflows/release.yml"; then
+    ok "Release 工作流会把生成的 update.json 发布为 latest-download 资产"
+  else
+    bad "Release 工作流未发布 update.json"
+  fi
   if unzip -p "$ZIP" module.prop | grep -qx 'author=gx-bangsong' \
      && unzip -p "$ZIP_PRIV_TEST" module.prop | grep -qx 'author=gx-bangsong'; then
     ok "普通版与 recorderpriv 模块作者均为 gx-bangsong"
@@ -1698,17 +1710,17 @@ if grep -q '"zipUrl": ".*/GKUI-Pack-test-1\.zip"' "$WORK/dist-device/update.json
 else
   bad "update.json 未指向普通版"
 fi
-if grep -q 'RELEASE-NOTES-test-1.md' "$WORK/dist-device/update.json"; then
-  ok "update.json changelog 按 VERSION 派生(RELEASE-NOTES-<ver>.md)"
+if grep -q 'releases/download/test-1/changelog.md' "$WORK/dist-device/update.json"; then
+  ok "update.json changelog 指向同一 Release 内发布的 changelog.md"
 else
-  bad "update.json changelog 派生异常"
+  bad "update.json changelog 未指向可下载的发布说明"
 fi
 # 正式特权包内:zip 自带白名单 XML;落点逻辑经渲染后的 customize.sh 实跑验证
 # (zip 内 APK 在 apks/,由 customize.sh 在安装期移动到 priv-app / app)
-if unzip -l "$ZIP_PRIV_DEV" | grep -q 'system/etc/permissions/privapp-permissions-io.github.gxbangsong.gkuirecorder.xml' \
-   && unzip -p "$ZIP_PRIV_DEV" customize.sh | grep -Fq 'RECORDER_SYSTEM_SUBDIR="priv-app"' \
-   && unzip -p "$ZIP_PRIV_DEV" customize.sh | grep -Fq '[ "$DIR" = "GKUIRecorder" ] && SUBDIR="$RECORDER_SYSTEM_SUBDIR"' \
-   && unzip -l "$ZIP_PRIV_DEV" | grep -q 'apks/GKUIRecorder.apk'; then
+if unzip -l "$ZIP_PRIV_DEV" | grep -F 'system/etc/permissions/privapp-permissions-io.github.gxbangsong.gkuirecorder.xml' >/dev/null \
+   && unzip -p "$ZIP_PRIV_DEV" customize.sh | grep -F 'RECORDER_SYSTEM_SUBDIR="priv-app"' >/dev/null \
+   && unzip -p "$ZIP_PRIV_DEV" customize.sh | grep -F '[ "$DIR" = "GKUIRecorder" ] && SUBDIR="$RECORDER_SYSTEM_SUBDIR"' >/dev/null \
+   && unzip -l "$ZIP_PRIV_DEV" | grep -F 'apks/GKUIRecorder.apk' >/dev/null; then
   ok "正式特权包含白名单 XML 且 customize.sh 保留 Recorder→priv-app 落点逻辑"
 else
   bad "正式特权包内容异常"

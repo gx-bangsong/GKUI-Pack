@@ -43,6 +43,12 @@ bash scripts/uninstall_all.sh --dry-run
 
 拨号器、联系人和短信不会通过这些脚本安装或卸载。
 
+### Magisk 管理器在线更新
+
+模块 ZIP 内的 `module.prop` 声明 `updateJson`，指向 GitHub 最新正式 Release 的 `update.json`。Release 工作流会把该 JSON 与普通版模块 ZIP 一并发布；Magisk 管理器可据此检查版本、打开更新日志并下载 ZIP。此更新通道只有在包含 `update.json` 的 Release 发布后才可用；本分支 / PR 构建本身不会成为在线更新源。
+
+管理器更新包固定是普通版 `GKUI-Pack-<version>.zip`。如果当前刷的是 `recorderpriv` 特权变体，在线更新会回到普通版；如需继续使用特权变体，更新后需手动刷入同版本 `-recorderpriv.zip`。在线更新仅更新本模块，不会升级手机 ROM/Android 系统，也不迁移旧包名应用数据。
+
 ## 关于模拟器测试
 
 Magisk 可以运行在 Android Emulator 上，但不是用 `adb install Magisk.apk` 就能完成：要修补 AVD 的 ramdisk/boot 镜像，再冷启动模拟器。API 26 的早期 GHA 实验已用 Magisk v31.1 修补并验证 root；当前最新应用组合的完整模块验收最低改为 API 31，因为 Recorder standalone 的 `minSdk=31`。独立 APK 在 API 31/36 上的包名、签名和安装探测，与 Magisk 模块刷入测试是不同验证范围。模拟器结果不代表真实设备兼容或通话/短信功能正常。详情见 [实验记录](docs/TELEPHONY-MAGISK-ANALYSIS.md)。

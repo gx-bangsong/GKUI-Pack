@@ -274,6 +274,12 @@ jobs:
         run: |
           set -euo pipefail
           assets=(dist/GKUI-Pack-*.zip)
+          # module.prop points to the stable latest-release asset endpoint; publish the
+          # generated Magisk update manifest and its matching release notes with each ZIP.
+          [ -f dist/update.json ] || { echo 'dist/update.json is missing' >&2; exit 1; }
+          [ -f notes.md ] || { echo 'generated notes.md is missing' >&2; exit 1; }
+          cp notes.md dist/changelog.md
+          assets+=("dist/update.json" "dist/changelog.md")
           if [ -f dist/PREFLIGHT-REPORT.md ]; then assets+=("dist/PREFLIGHT-REPORT.md"); fi
           if [ -f dist/build-manifest.txt ]; then assets+=("dist/build-manifest.txt"); fi
           if gh release view "$TAG" >/dev/null 2>&1; then
